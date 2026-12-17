@@ -15,7 +15,7 @@ Modular zsh dotfiles managed with [stow](https://www.gnu.org/software/stow/).
 | `ghostty` | [Ghostty](https://ghostty.org) config + [catppuccin](https://github.com/catppuccin/ghostty) theme |
 | `tmux` | tmux config + session picker for Claude Code sessions + [catppuccin](https://github.com/catppuccin/tmux) theme (cloned by `install.sh`) |
 | `zed` | [Zed](https://zed.dev) settings + agent rules. Extensions install automatically. |
-| `rex` | [Rex](https://www.superlogical.com/rex) `init.lua`: key bindings migrated from tmux, Ghostty and iTerm2 |
+| `rex` | [Rex](https://www.superlogical.com/rex) `init.lua`: key bindings migrated from tmux, Ghostty and iTerm2 + catppuccin mocha theme (import it in Rex Settings → Themes) |
 
 **Plugin manager**: [antidote](https://github.com/mattmc3/antidote) (static bundle — zero startup cost)
 **Syntax highlighting**: [zsh-patina](https://github.com/michel-kraemer/zsh-patina)
