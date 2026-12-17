@@ -5,7 +5,7 @@ PLATFORM="$(uname -s)"
 DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PRIVATE_DIR="${PRIVATE_DIR:-$(dirname "$DOTFILES_DIR")/private}"
 
-PUBLIC_PACKAGES=(zsh starship btop claude mc ghostty tmux zed)
+PUBLIC_PACKAGES=(zsh starship btop claude mc ghostty tmux zed rex)
 # Stowed as one folder link: Claude Code refuses a mod file that is a symlink out of its plugin folder.
 FOLDED_PACKAGES=(claude-mods)
 PRIVATE_PACKAGES=(zsh)
