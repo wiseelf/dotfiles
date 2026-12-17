@@ -15,6 +15,7 @@ Modular zsh dotfiles managed with [stow](https://www.gnu.org/software/stow/).
 | `ghostty` | [Ghostty](https://ghostty.org) config + [catppuccin](https://github.com/catppuccin/ghostty) theme |
 | `tmux` | tmux config + session picker for Claude Code sessions + [catppuccin](https://github.com/catppuccin/tmux) theme (cloned by `install.sh`) |
 | `zed` | [Zed](https://zed.dev) settings + agent rules. Extensions install automatically. |
+| `rex` | [Rex](https://www.superlogical.com/rex) `init.lua`: key bindings migrated from tmux, Ghostty and iTerm2 |
 
 **Plugin manager**: [antidote](https://github.com/mattmc3/antidote) (static bundle — zero startup cost)
 **Syntax highlighting**: [zsh-patina](https://github.com/michel-kraemer/zsh-patina)
@@ -61,6 +62,8 @@ Each project has one tmux session with Claude Code in it. The sessions keep runn
 | Leave the session, keep it running | `Ctrl+a d` |
 | New window in the session (for a shell) | `Ctrl+a c` |
 | Open a link (tmux gets plain clicks) | `Cmd+Shift+click` |
+
+In a Rex pane (`$REX_BLOCK` is set), `cs` uses Rex sessions with the same names. `cs -p` opens the Rex session picker. Rex does not record the folder of a session, so two folders with the same name use one session. Rex.app must have Remote Control on (Settings → General).
 
 The status bar shows all sessions. `●` shows that Claude asks for permission or asks you a question. Claude Code hooks in `settings.json` set this state with `~/.config/tmux/claude-state.sh`.
 
