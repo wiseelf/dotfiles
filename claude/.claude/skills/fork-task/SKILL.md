@@ -7,13 +7,14 @@ allowed-tools: Bash, Read, Write
 
 # Fork a task to another directory
 
-Write a handoff document, then start a new `claude` session in the tmux session of the target directory. Do not watch the new session.
+Write a handoff document, then start a new `claude` session in Rex (a tab or a session) or in the tmux session of the target directory. Do not watch the new session.
 
 ## Inputs
 
 - The target directory. It can be a git repo or a plain directory.
 - The task.
 - A topic: a short kebab-case name for the folder `~/.local/state/claude-handoffs/<topic>/`.
+- The relation to the current task (Rex only): related or not related. See step 3.
 
 If `~/.claude/skills/fork-task/presets.md` exists, read it. It gives the default scope and contract for common targets.
 
@@ -30,13 +31,19 @@ If an input is missing, ask the user.
    - Remove secrets: tokens, passwords, keys, and decrypted values. Refer to a secret by its name or path.
    - Use absolute paths. The new session starts in a different directory.
    - If the target is not a git repo, remove the "Start" section and the git rule (commit or push) from the "Do not" section.
-3. Start the session. The `<source-dir>` is the working directory of this session. The script uses the tmux session name that `cs` uses. If that session exists, the script adds a window to it.
+3. Start the session. The `<source-dir>` is the working directory of this session.
+   - In Rex (`REX_SERVER` is set), select the place:
+     - `--tab`: the fork is part of the current task, for example the same change in a second repo. The script opens a background tab in the current Rex session.
+     - `--session` (default): the fork is a different task. The script opens a new Rex session. If a Rex session with the label exists, the script adds a tab to it.
+     - If the relation is not clear, ask the user.
+   - Give `--label <topic>`. It names the tab or the Rex session. The default is the target directory name.
+   - Outside Rex, the script ignores these options. It uses the tmux session name that `cs` uses. If that tmux session exists, the script adds a window to it.
 
    ```bash
-   bash <skill-dir>/open-session.sh <target-dir> "Read the handoff document <document-path> and do the task in it. Before you stop, write the report file that its Report section names."
+   bash <skill-dir>/open-session.sh [--tab | --session] --label <topic> <target-dir> "Read the handoff document <document-path> and do the task in it. Before you stop, write the report file that its Report section names."
    ```
 
-4. Tell the user the document path and the script output, with its `cs` command. If Claude Code did not open the directory before, the new session first asks the user to trust the folder.
+4. Tell the user the document path and the script output (the Rex tab or session, or the `cs` command for tmux). If Claude Code did not open the directory before, the new session first asks the user to trust the folder.
 
 ## Read the reports
 
