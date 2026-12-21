@@ -86,8 +86,42 @@ export function splitPipelines(text: string): string[][] {
   return pipelines.filter(p => p.length > 0)
 }
 
-const words = (stage: string): string[] => stage.split(/\s+/).filter(w => w !== '')
-// True when a word of the stage, outside quotes, is one of the names. Any position counts, so wrappers (sudo -u x, env, xargs) do not hide the command.
+// Characters that a backslash escapes inside double quotes.
+const DOUBLE_QUOTE_ESCAPES = new Set(['"', '\\', '$', '`'])
+
+/** The words of a stage, as the shell reads them: split on whitespace outside quotes, then remove the quotes and backslashes. */
+function words(stage: string): string[] {
+  const result: string[] = []
+  let word = ''
+  let inWord = false
+  let quote: string | null = null
+  for (let i = 0; i < stage.length; i += 1) {
+    const c = stage[i] ?? ''
+    const nextChar = stage[i + 1] ?? ''
+    if (quote === "'") {
+      if (c === "'") quote = null
+      else word += c
+    } else if (quote === '"') {
+      if (c === '"') quote = null
+      else if (c === '\\' && DOUBLE_QUOTE_ESCAPES.has(nextChar)) word += stage[++i]
+      else word += c
+    } else if (/\s/.test(c)) {
+      if (inWord) result.push(word)
+      word = ''
+      inWord = false
+    } else {
+      inWord = true
+      if (c === "'" || c === '"') quote = c
+      else if (c === '\\') word += stage[++i] ?? ''
+      // `$'…'` and `$"…"` are quotes too: drop the `$`.
+      else if (!(c === '$' && (nextChar === "'" || nextChar === '"'))) word += c
+    }
+  }
+  if (inWord) result.push(word)
+  return result
+}
+
+// True when a word of the stage (see `words`) is one of the names. Text inside quotes is part of a word, so "a pbpaste b" is not pbpaste. Any position counts, so wrappers (sudo -u x, env, xargs) do not hide the command.
 const hasWord = (stage: string, names: ReadonlySet<string>): boolean =>
   words(stage).some(w => names.has(w.replace(/^.*\//, '')))
 const SOPS = new Set(['sops'])
@@ -119,7 +153,7 @@ function pipelineFinding(stages: string[]): SecretCmdFinding | null {
 
 /** The first rule that a Bash command breaks with sops or pbpaste, or null. */
 export function findSecretCommand(command: string, depth = 0): SecretCmdFinding | null {
-  if (!SECRET_CMD_WORD.test(command)) return null
+  if (!SECRET_CMD_WORD.test(command.replace(/['"\\]/g, ''))) return null
   for (const stages of splitPipelines(command)) {
     const finding = pipelineFinding(stages) ?? scriptFinding(stages, depth)
     if (finding !== null) return finding

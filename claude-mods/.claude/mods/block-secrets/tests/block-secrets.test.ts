@@ -130,6 +130,36 @@ describe('findSecretCommand', () => {
   })
 })
 
+describe('findSecretCommand: quotes', () => {
+  test('allows sops and pbpaste as text inside one quoted word', () => {
+    const allowed = [
+      'git commit -m "fix: deny a bare pbpaste in guard"',
+      'echo "the guard denies a bare pbpaste here"',
+      "gh pr create --body 'run sops -d s.yaml to see it'",
+      "echo 'sops -d s.yaml'",
+    ]
+    for (const command of allowed) {
+      expect([command, findSecretCommand(command)]).toEqual([command, null])
+    }
+  })
+
+  test('denies a quoted or escaped command word that the shell runs', () => {
+    const denied: [string, string][] = [
+      ['"pbpaste"', 'pbpaste-to-stdout'],
+      ["'pbpaste'", 'pbpaste-to-stdout'],
+      ['pb"paste"', 'pbpaste-to-stdout'],
+      ['pb\\paste', 'pbpaste-to-stdout'],
+      ["'sops' -d s.yaml", 'sops-to-stdout'],
+      ['sops "-d" s.yaml', 'sops-to-stdout'],
+      ['bash -c "pbpaste"', 'pbpaste-to-stdout'],
+      ['eval "sops -d s.yaml"', 'sops-to-stdout'],
+    ]
+    for (const [command, finding] of denied) {
+      expect([command, findSecretCommand(command)]).toEqual([command, finding])
+    }
+  })
+})
+
 describe('tool.call Bash', () => {
   test('denies sops -d with the fix in the reason, and lets other commands run', async ($, on) => {
     on('tool.call', () => ({ result: 'ran' }))
