@@ -82,6 +82,15 @@ describe('findSecretCommand', () => {
       'sops -d s.yaml | grep KEY',
       'X=$(sops -d s.yaml)',
       "sops -d s.yaml | yq '.secrets.keys_old'",
+      "sops -d s.yaml | yq '.secrets | keys, .secrets'",
+      "sops -d s.yaml | yq '.secrets # | keys'",
+      'sops -d s.yaml | shasum | cat; sops -d s.yaml | tee x | shasum',
+      "sops -d s.yaml | yq '.secrets | keys' | cat",
+      'env sops -d s.yaml',
+      'command sops -d s.yaml',
+      'sudo -E sops -d s.yaml',
+      "bash -c 'sops -d s.yaml'",
+      'eval sops -d s.yaml',
     ]
     for (const command of denied) {
       expect([command, findSecretCommand(command)]).toEqual([command, 'sops-to-stdout'])
@@ -97,6 +106,7 @@ describe('findSecretCommand', () => {
   test('denies a bare pbpaste, and allows pbpaste into a command', () => {
     expect(findSecretCommand('pbpaste')).toBe('pbpaste-to-stdout')
     expect(findSecretCommand('echo a; pbpaste')).toBe('pbpaste-to-stdout')
+    expect(findSecretCommand('pbpaste > /tmp/x')).toBe('pbpaste-to-stdout')
     expect(findSecretCommand("pbpaste | sops set --value-stdin s.yaml '[\"secrets\"][\"K\"]'")).toBe(null)
   })
 

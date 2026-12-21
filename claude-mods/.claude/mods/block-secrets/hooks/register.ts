@@ -22,8 +22,17 @@ export function findSecret(text: string): string | null {
 const SECRET_CMD_WORD = /\b(?:sops|pbpaste)\b/
 // Separators of the stages in a command line. `|` alone joins two stages of one pipeline.
 const LIST_SEPARATORS = new Set([';', '\n', '`', '(', ')'])
-// A stage after `sops -d` that shows no value: the key names, or a hash.
-const SAFE_DECRYPT_SINKS: readonly RegExp[] = [/^yq\b.*\bkeys\b/, /^(?:shasum|sha256sum|sha1sum|md5|md5sum)\b/]
+// The last stage after `sops -d`, when it shows no value: only the key names, or a hash.
+const SAFE_DECRYPT_SINKS: readonly RegExp[] = [
+  /^yq(?:\s+-o\s*=?\s*\w+)?\s+'[^',#]*\|\s*keys\s*'$/,
+  /^yq(?:\s+-o\s*=?\s*\w+)?\s+"[^",#]*\|\s*keys\s*"$/,
+  /^(?:shasum|sha256sum|sha1sum|md5|md5sum)(?:\s+-a\s+\d+)?$/,
+]
+// Words that run the next word as the command.
+const WRAPPERS = new Set(['sudo', 'env', 'command', 'exec', 'time', 'nohup', 'xargs', 'nice'])
+// Commands that run a quoted script. The check reads each quoted part again.
+const SCRIPT_RUNNERS = new Set(['bash', 'sh', 'zsh', 'eval'])
+const MAX_SCRIPT_DEPTH = 3
 
 export const SECRET_CMD_REASONS = {
   'sops-to-file':
@@ -81,9 +90,24 @@ export function splitPipelines(text: string): string[][] {
 }
 
 const words = (stage: string): string[] => stage.split(/\s+/).filter(w => w !== '')
-// The first word that is not an environment assignment or sudo.
-const commandName = (stage: string): string =>
-  (words(stage).find(w => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w) && w !== 'sudo') ?? '').replace(/^.*\//, '')
+// The first word that is not an environment assignment, a wrapper, or an option of a wrapper.
+function commandName(stage: string): string {
+  let isAfterWrapper = false
+  for (const word of words(stage)) {
+    const name = word.replace(/^.*\//, '')
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(word)) continue
+    if (WRAPPERS.has(name)) {
+      isAfterWrapper = true
+      continue
+    }
+    if (isAfterWrapper && word.startsWith('-')) continue
+    return name
+  }
+  return ''
+}
+
+// The quoted parts of a stage, without the quotes: the script that bash -c or eval runs.
+const quotedParts = (stage: string): string[] => [...stage.matchAll(/'([^']*)'|"([^"]*)"/g)].map(m => m[1] ?? m[2] ?? '')
 // A redirect of stdout to a file: `>`, `>>`, `1>`, `&>`. Not `2>` and not `>&2`.
 const writesFile = (stage: string): boolean => /(?:^|[^0-9>&])(?:[1&])?>>?(?!&)/.test(stage.replace(/'[^']*'|"[^"]*"/g, "''"))
 
@@ -98,19 +122,33 @@ function pipelineFinding(stages: string[]): SecretCmdFinding | null {
     const nextStage = stages[index + 1]
     if (isSopsDecrypt(stage)) {
       if (writesFile(stage) || /\s--output\b/.test(stage)) return 'sops-to-file'
-      if (nextStage === undefined || !SAFE_DECRYPT_SINKS.some(p => p.test(nextStage))) return 'sops-to-stdout'
+      const isLastSink = index + 2 === stages.length && nextStage !== undefined
+      if (!isLastSink || !SAFE_DECRYPT_SINKS.some(p => p.test(nextStage))) return 'sops-to-stdout'
     }
-    if (commandName(stage) === 'pbpaste' && nextStage === undefined) return 'pbpaste-to-stdout'
+    if (commandName(stage) === 'pbpaste' && (nextStage === undefined || writesFile(stage))) return 'pbpaste-to-stdout'
   }
   return null
 }
 
 /** The first rule that a Bash command breaks with sops or pbpaste, or null. */
-export function findSecretCommand(command: string): SecretCmdFinding | null {
+export function findSecretCommand(command: string, depth = 0): SecretCmdFinding | null {
   if (!SECRET_CMD_WORD.test(command)) return null
   for (const stages of splitPipelines(command)) {
-    const finding = pipelineFinding(stages)
+    const finding = pipelineFinding(stages) ?? scriptFinding(stages, depth)
     if (finding !== null) return finding
+  }
+  return null
+}
+
+// A finding in the script of a bash -c, sh -c, or eval stage.
+function scriptFinding(stages: string[], depth: number): SecretCmdFinding | null {
+  if (depth >= MAX_SCRIPT_DEPTH) return null
+  for (const stage of stages.filter(s => SCRIPT_RUNNERS.has(commandName(s)))) {
+    const unquoted = stage.replace(/'[^']*'|"[^"]*"/g, ' ')
+    for (const script of [...quotedParts(stage), unquoted.slice(unquoted.indexOf(commandName(stage)) + commandName(stage).length)]) {
+      const finding = findSecretCommand(script, depth + 1)
+      if (finding !== null) return finding
+    }
   }
   return null
 }
