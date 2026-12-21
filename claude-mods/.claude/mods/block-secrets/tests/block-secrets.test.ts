@@ -139,8 +139,6 @@ describe('findSecretCommand: quotes', () => {
       "echo 'sops -d s.yaml'",
       'grep -r "sops -d" docs',
       "git tag -a v1 -m 'pbpaste is denied'",
-      "git commit -m 'fix: deny a bare `pbpaste`'",
-      "gh pr create --body 'run `sops -d s.yaml` to see it'",
     ]
     for (const command of allowed) {
       expect([command, findSecretCommand(command)]).toEqual([command, null])
@@ -173,6 +171,12 @@ describe('findSecretCommand: quotes', () => {
       ['pbpaste>/tmp/f', 'pbpaste-to-stdout'],
       ["echo \\' \"$(pbpaste)\"", 'pbpaste-to-stdout'],
       ["echo \"it's $(pbpaste)\"", 'pbpaste-to-stdout'],
+      ["echo $'\\'' \"$(pbpaste)\"", 'pbpaste-to-stdout'],
+      ['echo "${ pbpaste; }"', 'pbpaste-to-stdout'],
+      ['git commit -m "x ${ sops -d s.yaml; }"', 'sops-to-stdout'],
+      // A backtick in single quotes does not run, but the check does not tell the quotes apart (fail-closed).
+      ["git commit -m 'fix: deny a bare `pbpaste`'", 'pbpaste-to-stdout'],
+      ["gh pr create --body 'run `sops -d s.yaml` to see it'", 'sops-to-stdout'],
     ]
     for (const [command, finding] of denied) {
       expect([command, findSecretCommand(command)]).toEqual([command, finding])
