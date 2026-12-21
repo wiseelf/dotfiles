@@ -11,6 +11,7 @@ Modular zsh dotfiles managed with [stow](https://www.gnu.org/software/stow/).
 | `btop` | [btop](https://github.com/aristocratos/btop) config + catppuccin theme |
 | `claude` | [Claude Code](https://claude.ai/code) agents, skills, rules |
 | `claude-mods` | Claude Code [mods](https://code.claude.com/docs/en/plugins/mods/overview) (stowed with folding) |
+| `git` | `~/.git-template`: each new clone gets `.git/info/exclude` with `.worktrees/` (stowed with folding; move an old `~/.git-template` away first) |
 | `mc` | midnight commander + catppuccin skin |
 | `ghostty` | [Ghostty](https://ghostty.org) config + [catppuccin](https://github.com/catppuccin/ghostty) theme |
 | `tmux` | tmux config + session picker for Claude Code sessions + [catppuccin](https://github.com/catppuccin/tmux) theme (cloned by `install.sh`) |
@@ -65,9 +66,7 @@ Each project has one tmux session with Claude Code in it. The sessions keep runn
 
 In a Rex pane (`$REX_BLOCK` is set), `cs` uses Rex sessions with the same names. `cs -p` opens the Rex session picker. Rex does not record the folder of a session, so two folders with the same name use one session. Rex.app must have Remote Control on (Settings → General).
 
-The status bar shows all sessions. `●` shows that Claude asks for permission or asks you a question. Claude Code hooks in `settings.json` set this state with `~/.config/tmux/claude-state.sh`.
-
-When Claude needs your input, macOS shows a notification (`terminal-notifier`). A click opens the Ghostty tab and the tmux pane of that session. You get no notification for the pane that is on the screen. At the first notification, allow notifications for `terminal-notifier` in System Settings. Set its style to "Alerts", so that the notification stays for 10 seconds. At the first click, allow it to control Ghostty.
+The status bar shows all sessions. `settings.json` has no `claude-state.sh` hooks since the move to Rex, so the `●` state and the macOS notifications are off.
 
 ## Claude Code mods
 

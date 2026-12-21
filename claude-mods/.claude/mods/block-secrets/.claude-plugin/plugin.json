@@ -1,5 +1,5 @@
 {
   "name": "block-secrets",
-  "version": "0.1.0",
-  "description": "Drops a prompt that contains a known token shape, before it enters the session."
+  "version": "0.2.0",
+  "description": "Drops a prompt that contains a known token shape, and denies a sops or pbpaste command that shows a secret."
 }

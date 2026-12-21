@@ -2,3 +2,5 @@
 __pycache__/
 *.pyc
 .zsh/cache/
+# pre-commit init-templatedir writes the hook here.
+git/.git-template/hooks/

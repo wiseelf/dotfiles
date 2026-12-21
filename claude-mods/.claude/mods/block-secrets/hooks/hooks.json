@@ -1,5 +1,5 @@
 {
-  "description": "Block Secrets: a prompt.submit hook that drops a prompt with a token in it.",
+  "description": "Block Secrets: drops a prompt with a token in it, and denies a Bash command that shows a decrypted secret.",
   "modules": [
     "./register.ts"
   ]
