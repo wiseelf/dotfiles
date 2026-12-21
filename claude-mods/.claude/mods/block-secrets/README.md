@@ -17,7 +17,8 @@ A `tool.call` hook on Bash denies a command that shows a secret or writes it to 
 - A `pbpaste` at the end of a pipeline, or with a redirect to a file, is denied.
 - The check reads the words of a stage as the shell does: it removes quotes and backslashes, and joins the parts of a word. So `pb"paste"` is `pbpaste`, but `echo "a pbpaste b"` is allowed.
 - The check finds `sops` and `pbpaste` at any word of a stage, so wrappers (`sudo -u x`, `env`, `xargs`) do not hide them. It reads each quoted part of a stage again as a script, so `bash -c`, `ssh`, and `watch` do not hide the command. It denies a script nested more than 3 levels. Only the quoted text of `echo`, `printf`, `grep`, `rg` (without `--pre`), `git commit`, `git tag`, `gh pr`, `gh issue`, `glab mr`, and `glab issue` is not read again (`TEXT_COMMANDS`).
-- The command name in a word is the text after the last `/`, `=`, or `!`. So `git -c alias.x='!pbpaste' x` is denied. It is best-effort: `$VAR` indirection and process substitution get through.
+- The command name in a word is the text before a redirect, and after the last `/`, `=`, or `!`. So `pbpaste>f` and `git -c alias.x='!pbpaste' x` are denied.
+- A command substitution (`$(…)` or a backtick) outside single quotes is read again also for `TEXT_COMMANDS`. So `echo "$(pbpaste)"` is denied, but `git commit -m 'a `pbpaste` b'` is allowed. It is best-effort: `$VAR` indirection and process substitution get through.
 - `sops edit`, `sops set --value-stdin`, and `sops exec-file` are allowed.
 
 ## Add a shape

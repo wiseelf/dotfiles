@@ -139,6 +139,8 @@ describe('findSecretCommand: quotes', () => {
       "echo 'sops -d s.yaml'",
       'grep -r "sops -d" docs',
       "git tag -a v1 -m 'pbpaste is denied'",
+      "git commit -m 'fix: deny a bare `pbpaste`'",
+      "gh pr create --body 'run `sops -d s.yaml` to see it'",
     ]
     for (const command of allowed) {
       expect([command, findSecretCommand(command)]).toEqual([command, null])
@@ -166,6 +168,11 @@ describe('findSecretCommand: quotes', () => {
       ["git -c alias.x='!sops -d s.yaml' x", 'sops-to-stdout'],
       ["gh alias set x --shell 'pbpaste;:'", 'pbpaste-to-stdout'],
       ["rg --pre 'sh -c \"pbpaste\"' x", 'pbpaste-to-stdout'],
+      ['echo "$(pbpaste)"', 'pbpaste-to-stdout'],
+      ['git commit -m "x `sops -d s.yaml`"', 'sops-to-stdout'],
+      ['pbpaste>/tmp/f', 'pbpaste-to-stdout'],
+      ["echo \\' \"$(pbpaste)\"", 'pbpaste-to-stdout'],
+      ["echo \"it's $(pbpaste)\"", 'pbpaste-to-stdout'],
     ]
     for (const [command, finding] of denied) {
       expect([command, findSecretCommand(command)]).toEqual([command, finding])
