@@ -27,8 +27,13 @@ const SAFE_DECRYPT_SINKS: readonly RegExp[] = [
   /^yq(?:\s+-o\s*=?\s*\w+)?\s+'[^',#]*\|\s*keys\s*'$/,
   /^(?:shasum|sha256sum|sha1sum|md5|md5sum)(?:\s+-a\s+\d+)?$/,
 ]
-// Commands that only show or store quoted text. The check does not read their quoted parts again. Any other command can run a quoted script (bash -c, ssh, watch), so the check reads each quoted part again.
-const TEXT_COMMANDS = new Set(['echo', 'printf', 'git', 'gh', 'glab', 'rg', 'grep'])
+// Command forms that only show, search, or store quoted text: the first words of a stage. The check does not read their quoted words again. Any other command can run a quoted script (bash -c, ssh, watch, git -c alias), so the check reads each quoted word again.
+const TEXT_COMMANDS: readonly (readonly string[])[] = [
+  ['echo'], ['printf'], ['grep'], ['rg'],
+  ['git', 'commit'], ['git', 'tag'], ['gh', 'pr'], ['gh', 'issue'], ['glab', 'mr'], ['glab', 'issue'],
+]
+// rg --pre runs a command on each file.
+const RG_PRE = /^--pre\b/
 const MAX_SCRIPT_DEPTH = 3
 
 export const SECRET_CMD_REASONS = {
@@ -121,17 +126,28 @@ function words(stage: string): string[] {
   return result
 }
 
+// The command name in a word: the text after the last `/` (a path), `=` (an option or assignment), or `!` (a git alias).
+const commandName = (word: string): string => word.replace(/^.*[/=!]/, '')
+
 // True when a word of the stage (see `words`) is one of the names. Text inside quotes is part of a word, so "a pbpaste b" is not pbpaste. Any position counts, so wrappers (sudo -u x, env, xargs) do not hide the command.
 const hasWord = (stage: string, names: ReadonlySet<string>): boolean =>
-  words(stage).some(w => names.has(w.replace(/^.*\//, '')))
+  words(stage).some(w => names.has(commandName(w)))
 const SOPS = new Set(['sops'])
-const isTextCommand = (stage: string): boolean => TEXT_COMMANDS.has((words(stage)[0] ?? '').replace(/^.*\//, ''))
 const PBPASTE = new Set(['pbpaste'])
 
-// The words of a stage that hold whitespace: a quoted script, such as the script of bash -c. A word without whitespace is a command word, and pipelineFinding reads it.
-const scriptWords = (stage: string): string[] => words(stage).filter(w => /\s/.test(w))
+// Characters that make a word a script: whitespace or a shell separator. A word without them is a command word, and pipelineFinding reads it.
+const SCRIPT_CHARS = /[\s;&|()<>`]/
+// The words of a stage that can be a script, such as the script of bash -c. A word equal to the stage gives no progress, so it is not read again.
+const scriptWords = (stage: string): string[] => words(stage).filter(w => SCRIPT_CHARS.test(w) && w !== stage)
 // A redirect of stdout to a file: `>`, `>>`, `1>`, `&>`. Not `2>` and not `>&2`.
 const writesFile = (stage: string): boolean => /(?:^|[^0-9>&])(?:[1&])?>>?(?!&)/.test(stage.replace(/'[^']*'|"[^"]*"/g, "''"))
+
+function isTextCommand(stage: string): boolean {
+  const [first = '', ...rest] = words(stage)
+  const stageWords = [first.replace(/^.*\//, ''), ...rest]
+  if (stageWords[0] === 'rg' && rest.some(w => RG_PRE.test(w))) return false
+  return TEXT_COMMANDS.some(form => form.every((w, i) => stageWords[i] === w))
+}
 
 function isSopsDecrypt(stage: string): boolean {
   if (!hasWord(stage, SOPS)) return false
