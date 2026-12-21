@@ -153,6 +153,10 @@ describe('findSecretCommand: quotes', () => {
       ['sops "-d" s.yaml', 'sops-to-stdout'],
       ['bash -c "pbpaste"', 'pbpaste-to-stdout'],
       ['eval "sops -d s.yaml"', 'sops-to-stdout'],
+      ['ssh h "cd x && sops -d s.yaml"', 'sops-to-stdout'],
+      ['dash -c "pbpaste"', 'pbpaste-to-stdout'],
+      ["watch 'sops -d s.yaml'", 'sops-to-stdout'],
+      ['sudo echo "x; pbpaste"', 'pbpaste-to-stdout'],
     ]
     for (const [command, finding] of denied) {
       expect([command, findSecretCommand(command)]).toEqual([command, finding])

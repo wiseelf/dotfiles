@@ -16,7 +16,7 @@ A `tool.call` hook on Bash denies a command that shows a secret or writes it to 
 - `sops -d … >` a file and `sops -d --output` are denied.
 - A `pbpaste` at the end of a pipeline, or with a redirect to a file, is denied.
 - The check reads the words of a stage as the shell does: it removes quotes and backslashes, and joins the parts of a word. So `pb"paste"` is `pbpaste`, but `echo "a pbpaste b"` is allowed.
-- The check finds `sops` and `pbpaste` at any word of a stage, so wrappers (`sudo -u x`, `env`, `xargs`) do not hide them. It reads the script of `bash -c`, `sh -c`, and `eval`, and denies a script nested more than 3 levels. It is best-effort: `$VAR` indirection and process substitution get through.
+- The check finds `sops` and `pbpaste` at any word of a stage, so wrappers (`sudo -u x`, `env`, `xargs`) do not hide them. It reads each quoted part of a stage again as a script, so `bash -c`, `ssh`, and `watch` do not hide the command. It denies a script nested more than 3 levels. Only the quoted text of `echo`, `printf`, `git`, `gh`, `glab`, `rg`, and `grep` is not read again (`TEXT_COMMANDS`). It is best-effort: `$VAR` indirection and process substitution get through.
 - `sops edit`, `sops set --value-stdin`, and `sops exec-file` are allowed.
 
 ## Add a shape

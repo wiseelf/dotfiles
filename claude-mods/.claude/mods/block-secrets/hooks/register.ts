@@ -27,8 +27,8 @@ const SAFE_DECRYPT_SINKS: readonly RegExp[] = [
   /^yq(?:\s+-o\s*=?\s*\w+)?\s+'[^',#]*\|\s*keys\s*'$/,
   /^(?:shasum|sha256sum|sha1sum|md5|md5sum)(?:\s+-a\s+\d+)?$/,
 ]
-// Commands that run a quoted script. The check reads each quoted part again.
-const SCRIPT_RUNNERS = new Set(['bash', 'sh', 'zsh', 'eval'])
+// Commands that only show or store quoted text. The check does not read their quoted parts again. Any other command can run a quoted script (bash -c, ssh, watch), so the check reads each quoted part again.
+const TEXT_COMMANDS = new Set(['echo', 'printf', 'git', 'gh', 'glab', 'rg', 'grep'])
 const MAX_SCRIPT_DEPTH = 3
 
 export const SECRET_CMD_REASONS = {
@@ -125,10 +125,11 @@ function words(stage: string): string[] {
 const hasWord = (stage: string, names: ReadonlySet<string>): boolean =>
   words(stage).some(w => names.has(w.replace(/^.*\//, '')))
 const SOPS = new Set(['sops'])
+const isTextCommand = (stage: string): boolean => TEXT_COMMANDS.has((words(stage)[0] ?? '').replace(/^.*\//, ''))
 const PBPASTE = new Set(['pbpaste'])
 
-// The quoted parts of a stage, without the quotes: the script that bash -c or eval runs.
-const quotedParts = (stage: string): string[] => [...stage.matchAll(/'([^']*)'|"([^"]*)"/g)].map(m => m[1] ?? m[2] ?? '')
+// The words of a stage that hold whitespace: a quoted script, such as the script of bash -c. A word without whitespace is a command word, and pipelineFinding reads it.
+const scriptWords = (stage: string): string[] => words(stage).filter(w => /\s/.test(w))
 // A redirect of stdout to a file: `>`, `>>`, `1>`, `&>`. Not `2>` and not `>&2`.
 const writesFile = (stage: string): boolean => /(?:^|[^0-9>&])(?:[1&])?>>?(?!&)/.test(stage.replace(/'[^']*'|"[^"]*"/g, "''"))
 
@@ -161,13 +162,12 @@ export function findSecretCommand(command: string, depth = 0): SecretCmdFinding 
   return null
 }
 
-// A finding in the script of a bash -c, sh -c, or eval stage.
+// A finding in a quoted script: the script words of each stage whose command is not in TEXT_COMMANDS.
 function scriptFinding(stages: string[], depth: number): SecretCmdFinding | null {
   // Too deep to read: deny, because the script holds sops or pbpaste.
   if (depth >= MAX_SCRIPT_DEPTH) return 'sops-to-stdout'
-  for (const stage of stages.filter(s => hasWord(s, SCRIPT_RUNNERS))) {
-    const unquoted = stage.replace(/'[^']*'|"[^"]*"/g, ' ')
-    for (const script of [...quotedParts(stage), unquoted]) {
+  for (const stage of stages.filter(s => !isTextCommand(s))) {
+    for (const script of scriptWords(stage)) {
       const finding = findSecretCommand(script, depth + 1)
       if (finding !== null) return finding
     }
