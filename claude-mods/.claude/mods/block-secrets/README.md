@@ -8,6 +8,15 @@ If the hook fails, the `.catch` drops the prompt (fail-closed).
 
 The prompt can still be in `~/.claude/history.jsonl`. Rotate a token that you pasted.
 
+## sops and pbpaste
+
+A `tool.call` hook on Bash denies a command that shows a secret or writes it to disk. The reason gives the allowed form.
+
+- `sops -d` (or `sops decrypt`) is allowed only when its output goes into `yq … keys` or a hash (`shasum`, `sha256sum`).
+- `sops -d … >` a file and `sops -d --output` are denied.
+- A `pbpaste` at the end of a pipeline is denied, because it prints the clipboard.
+- `sops edit`, `sops set --value-stdin`, and `sops exec-file` are allowed.
+
 ## Add a shape
 
 Add an entry to `SECRET_PATTERNS` in `hooks/register.ts`, and add a test to `tests/block-secrets.test.ts`. Build the fake value from parts, so that the test file holds no token shape.

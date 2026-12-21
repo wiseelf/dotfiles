@@ -6,8 +6,9 @@ DOTFILES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PRIVATE_DIR="${PRIVATE_DIR:-$(dirname "$DOTFILES_DIR")/private}"
 
 PUBLIC_PACKAGES=(zsh starship btop claude mc ghostty tmux zed rex)
-# Stowed as one folder link: Claude Code refuses a mod file that is a symlink out of its plugin folder.
-FOLDED_PACKAGES=(claude-mods)
+# Stowed as one folder link. claude-mods: Claude Code refuses a mod file that is a symlink out of its plugin folder.
+# git: git copies the template folder into each new repo, so a file link would make all repos share one exclude file.
+FOLDED_PACKAGES=(claude-mods git)
 PRIVATE_PACKAGES=(zsh)
 CATPPUCCIN_TMUX_VERSION=v2.3.2
 ZSH_PATINA_VERSION=1.11.0
@@ -138,6 +139,15 @@ stow_packages() {
   ( cd "$dir" && stow $folding --target="$HOME" --restow "$@" )
 }
 
+# New repos get .git/info/exclude (with .worktrees/) and the pre-commit hook from ~/.git-template.
+setup_git_template() {
+  log "git: init.templateDir = ~/.git-template"
+  # shellcheck disable=SC2088 # git expands ~ in init.templateDir
+  git config --global init.templateDir '~/.git-template'
+  have pre-commit || { warn "pre-commit not found — no pre-commit hook in the git template"; return 0; }
+  pre-commit init-templatedir ~/.git-template
+}
+
 stow_private() {
   if [[ ! -d "$PRIVATE_DIR" ]]; then
     warn "Private repo not found at $PRIVATE_DIR — set PRIVATE_DIR env var to override"
@@ -156,6 +166,7 @@ main() {
   install_patina_linux
   stow_packages "$DOTFILES_DIR" "${PUBLIC_PACKAGES[@]}"
   stow_packages "$DOTFILES_DIR" --fold "${FOLDED_PACKAGES[@]}"
+  setup_git_template
   install_catppuccin_tmux
   stow_private
   log "Done — start a new shell: exec zsh"

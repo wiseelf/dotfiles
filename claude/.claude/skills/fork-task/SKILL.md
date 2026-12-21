@@ -16,7 +16,7 @@ Write a handoff document, then start a new `claude` session in Rex (a tab or a s
 - A topic: a short kebab-case name for the folder `~/.local/state/claude-handoffs/<topic>/`.
 - The relation to the current task (Rex only): related or not related. See step 3.
 
-If `~/.claude/skills/fork-task/presets.md` exists, read it. It gives the default scope and contract for common targets.
+If `~/.claude/skills/fork-task/presets.md` exists (`test -f`), read it. If it does not exist, continue. The presets give the default scope and contract for common targets.
 
 If an input is missing, ask the user.
 

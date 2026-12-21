@@ -9,6 +9,7 @@
 - If a simpler approach exists, tell me before you start.
 - If you are a subagent, put these items in your report. You cannot ask me.
 - When you need input from me (a question, a choice, a decision), use the `AskUserQuestion` tool, not plain chat text. Suggest options, mark the recommended one, and give each a short why/pros/cons. Keep it short: no drafts, templates, or long text in it; show those in chat.
+- Do not ask before a reversible local step: an edit, a branch, a plan, a test. Ask before a commit, a push, or a change to a live system.
 
 ## Repos
 - Semver on PRs/releases.
