@@ -139,32 +139,11 @@ const PBPASTE = new Set(['pbpaste'])
 const SCRIPT_CHARS = /[\s;&|()<>`]/
 // The words of a stage that can be a script, such as the script of bash -c. A word equal to the stage gives no progress, so it is not read again.
 const scriptWords = (stage: string): string[] => words(stage).filter(w => SCRIPT_CHARS.test(w) && w !== stage)
-// A command substitution runs also in the text of a TEXT_COMMANDS stage, for example echo "$(pbpaste)".
-const SUBSTITUTION = /\$\(|`/
+// A `$` or a backtick can start a command substitution (`$(…)`, `${ …; }`, a backtick) also in the text of a TEXT_COMMANDS stage. The check does not try to tell the forms or the quotes apart: it reads each such word again.
+const SUBSTITUTION_START = /[$`]/
 
-/** The text of a stage outside single quotes. A substitution in single quotes does not run. */
-function outsideSingleQuotes(stage: string): string {
-  let text = ''
-  let quote: string | null = null
-  for (let i = 0; i < stage.length; i += 1) {
-    const c = stage[i] ?? ''
-    if (quote === "'") {
-      if (c === "'") quote = null
-      continue
-    }
-    if (c === '\\') {
-      text += c + (stage[i + 1] ?? '')
-      i += 1
-    } else if (c === quote) quote = null
-    else if (quote === null && (c === "'" || c === '"')) quote = c
-    if (c !== '\\') text += c
-  }
-  return text
-}
-
-// The script words of a TEXT_COMMANDS stage: only the words with a command substitution, if one runs.
-const textScriptWords = (stage: string): string[] =>
-  SUBSTITUTION.test(outsideSingleQuotes(stage)) ? scriptWords(stage).filter(w => SUBSTITUTION.test(w)) : []
+// The script words of a TEXT_COMMANDS stage: the words with a `$` or a backtick, also in single quotes.
+const textScriptWords = (stage: string): string[] => scriptWords(stage).filter(w => SUBSTITUTION_START.test(w))
 // A redirect of stdout to a file: `>`, `>>`, `1>`, `&>`. Not `2>` and not `>&2`.
 const writesFile = (stage: string): boolean => /(?:^|[^0-9>&])(?:[1&])?>>?(?!&)/.test(stage.replace(/'[^']*'|"[^"]*"/g, "''"))
 
