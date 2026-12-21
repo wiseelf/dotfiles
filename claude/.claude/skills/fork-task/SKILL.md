@@ -36,11 +36,12 @@ If an input is missing, ask the user.
      - `--tab`: the fork is part of the current task, for example the same change in a second repo. The script opens a background tab in the current Rex session.
      - `--session` (default): the fork is a different task. The script opens a new Rex session. If a Rex session with the label exists, the script adds a tab to it.
      - If the relation is not clear, ask the user.
-   - Give `--label <topic>`. It names the tab or the Rex session. The default is the target directory name.
-   - Outside Rex, the script ignores these options. It uses the tmux session name that `cs` uses. If that tmux session exists, the script adds a window to it.
+   - Give `--label <topic>`. It names the Rex session. The default is the target directory name.
+   - Give `--name <tab-name>`. It names the Rex tab or the tmux window. Use two to four lowercase words joined by hyphens that name the task, for example `fix-login-redirect`. Do not repeat the topic. The default is the target directory name.
+   - Outside Rex, the script ignores `--tab`, `--session`, and `--label`. It uses the tmux session name that `cs` uses. If that tmux session exists, the script adds a window to it.
 
    ```bash
-   bash <skill-dir>/open-session.sh [--tab | --session] --label <topic> <target-dir> "Read the handoff document <document-path> and do the task in it. Before you stop, write the report file that its Report section names."
+   bash <skill-dir>/open-session.sh [--tab | --session] --label <topic> --name <tab-name> <target-dir> "Read the handoff document <document-path> and do the task in it. Before you stop, write the report file that its Report section names."
    ```
 
 4. Tell the user the document path and the script output (the Rex tab or session, or the `cs` command for tmux). If Claude Code did not open the directory before, the new session first asks the user to trust the folder.
