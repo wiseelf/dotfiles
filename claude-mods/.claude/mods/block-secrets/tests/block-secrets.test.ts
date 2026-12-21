@@ -91,6 +91,10 @@ describe('findSecretCommand', () => {
       'sudo -E sops -d s.yaml',
       "bash -c 'sops -d s.yaml'",
       'eval sops -d s.yaml',
+      'sudo -u root sops -d s.yaml',
+      'xargs -I {} sops -d {} < list',
+      'sops -d s.yaml | yq "\$(id) | keys"',
+      "bash -c \"bash -c 'bash -c \\\"bash -c sops\\\"'\"",
     ]
     for (const command of denied) {
       expect([command, findSecretCommand(command)]).toEqual([command, 'sops-to-stdout'])
@@ -107,6 +111,7 @@ describe('findSecretCommand', () => {
     expect(findSecretCommand('pbpaste')).toBe('pbpaste-to-stdout')
     expect(findSecretCommand('echo a; pbpaste')).toBe('pbpaste-to-stdout')
     expect(findSecretCommand('pbpaste > /tmp/x')).toBe('pbpaste-to-stdout')
+    expect(findSecretCommand('sudo -u me pbpaste')).toBe('pbpaste-to-stdout')
     expect(findSecretCommand("pbpaste | sops set --value-stdin s.yaml '[\"secrets\"][\"K\"]'")).toBe(null)
   })
 

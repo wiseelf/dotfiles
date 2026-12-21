@@ -25,11 +25,8 @@ const LIST_SEPARATORS = new Set([';', '\n', '`', '(', ')'])
 // The last stage after `sops -d`, when it shows no value: only the key names, or a hash.
 const SAFE_DECRYPT_SINKS: readonly RegExp[] = [
   /^yq(?:\s+-o\s*=?\s*\w+)?\s+'[^',#]*\|\s*keys\s*'$/,
-  /^yq(?:\s+-o\s*=?\s*\w+)?\s+"[^",#]*\|\s*keys\s*"$/,
   /^(?:shasum|sha256sum|sha1sum|md5|md5sum)(?:\s+-a\s+\d+)?$/,
 ]
-// Words that run the next word as the command.
-const WRAPPERS = new Set(['sudo', 'env', 'command', 'exec', 'time', 'nohup', 'xargs', 'nice'])
 // Commands that run a quoted script. The check reads each quoted part again.
 const SCRIPT_RUNNERS = new Set(['bash', 'sh', 'zsh', 'eval'])
 const MAX_SCRIPT_DEPTH = 3
@@ -90,21 +87,11 @@ export function splitPipelines(text: string): string[][] {
 }
 
 const words = (stage: string): string[] => stage.split(/\s+/).filter(w => w !== '')
-// The first word that is not an environment assignment, a wrapper, or an option of a wrapper.
-function commandName(stage: string): string {
-  let isAfterWrapper = false
-  for (const word of words(stage)) {
-    const name = word.replace(/^.*\//, '')
-    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(word)) continue
-    if (WRAPPERS.has(name)) {
-      isAfterWrapper = true
-      continue
-    }
-    if (isAfterWrapper && word.startsWith('-')) continue
-    return name
-  }
-  return ''
-}
+// True when a word of the stage, outside quotes, is one of the names. Any position counts, so wrappers (sudo -u x, env, xargs) do not hide the command.
+const hasWord = (stage: string, names: ReadonlySet<string>): boolean =>
+  words(stage).some(w => names.has(w.replace(/^.*\//, '')))
+const SOPS = new Set(['sops'])
+const PBPASTE = new Set(['pbpaste'])
 
 // The quoted parts of a stage, without the quotes: the script that bash -c or eval runs.
 const quotedParts = (stage: string): string[] => [...stage.matchAll(/'([^']*)'|"([^"]*)"/g)].map(m => m[1] ?? m[2] ?? '')
@@ -112,7 +99,7 @@ const quotedParts = (stage: string): string[] => [...stage.matchAll(/'([^']*)'|"
 const writesFile = (stage: string): boolean => /(?:^|[^0-9>&])(?:[1&])?>>?(?!&)/.test(stage.replace(/'[^']*'|"[^"]*"/g, "''"))
 
 function isSopsDecrypt(stage: string): boolean {
-  if (commandName(stage) !== 'sops') return false
+  if (!hasWord(stage, SOPS)) return false
   const args = words(stage)
   return args.some(a => a === '-d' || a === '--decrypt' || a === 'decrypt')
 }
@@ -125,7 +112,7 @@ function pipelineFinding(stages: string[]): SecretCmdFinding | null {
       const isLastSink = index + 2 === stages.length && nextStage !== undefined
       if (!isLastSink || !SAFE_DECRYPT_SINKS.some(p => p.test(nextStage))) return 'sops-to-stdout'
     }
-    if (commandName(stage) === 'pbpaste' && (nextStage === undefined || writesFile(stage))) return 'pbpaste-to-stdout'
+    if (hasWord(stage, PBPASTE) && (nextStage === undefined || writesFile(stage))) return 'pbpaste-to-stdout'
   }
   return null
 }
@@ -142,10 +129,11 @@ export function findSecretCommand(command: string, depth = 0): SecretCmdFinding 
 
 // A finding in the script of a bash -c, sh -c, or eval stage.
 function scriptFinding(stages: string[], depth: number): SecretCmdFinding | null {
-  if (depth >= MAX_SCRIPT_DEPTH) return null
-  for (const stage of stages.filter(s => SCRIPT_RUNNERS.has(commandName(s)))) {
+  // Too deep to read: deny, because the script holds sops or pbpaste.
+  if (depth >= MAX_SCRIPT_DEPTH) return 'sops-to-stdout'
+  for (const stage of stages.filter(s => hasWord(s, SCRIPT_RUNNERS))) {
     const unquoted = stage.replace(/'[^']*'|"[^"]*"/g, ' ')
-    for (const script of [...quotedParts(stage), unquoted.slice(unquoted.indexOf(commandName(stage)) + commandName(stage).length)]) {
+    for (const script of [...quotedParts(stage), unquoted]) {
       const finding = findSecretCommand(script, depth + 1)
       if (finding !== null) return finding
     }
