@@ -130,6 +130,56 @@ describe('findSecretCommand', () => {
   })
 })
 
+describe('findSecretCommand: quotes', () => {
+  test('allows sops and pbpaste as text inside one quoted word', () => {
+    const allowed = [
+      'git commit -m "fix: deny a bare pbpaste in guard"',
+      'echo "the guard denies a bare pbpaste here"',
+      "gh pr create --body 'run sops -d s.yaml to see it'",
+      "echo 'sops -d s.yaml'",
+      'grep -r "sops -d" docs',
+      "git tag -a v1 -m 'pbpaste is denied'",
+      "git commit -m 'fix: deny a bare `pbpaste`'",
+      "gh pr create --body 'run `sops -d s.yaml` to see it'",
+    ]
+    for (const command of allowed) {
+      expect([command, findSecretCommand(command)]).toEqual([command, null])
+    }
+  })
+
+  test('denies a quoted or escaped command word that the shell runs', () => {
+    const denied: [string, string][] = [
+      ['"pbpaste"', 'pbpaste-to-stdout'],
+      ["'pbpaste'", 'pbpaste-to-stdout'],
+      ['pb"paste"', 'pbpaste-to-stdout'],
+      ['pb\\paste', 'pbpaste-to-stdout'],
+      ["'sops' -d s.yaml", 'sops-to-stdout'],
+      ['sops "-d" s.yaml', 'sops-to-stdout'],
+      ['bash -c "pbpaste"', 'pbpaste-to-stdout'],
+      ['eval "sops -d s.yaml"', 'sops-to-stdout'],
+      ['ssh h "cd x && sops -d s.yaml"', 'sops-to-stdout'],
+      ['dash -c "pbpaste"', 'pbpaste-to-stdout'],
+      ["watch 'sops -d s.yaml'", 'sops-to-stdout'],
+      ['sudo echo "x; pbpaste"', 'pbpaste-to-stdout'],
+      ["bash -c 'pbpaste;:'", 'pbpaste-to-stdout'],
+      ['eval "x=1;pbpaste"', 'pbpaste-to-stdout'],
+      ["sh -c 'sops -d s.yaml&&:'", 'sops-to-stdout'],
+      ["git -c alias.x='!pbpaste' x", 'pbpaste-to-stdout'],
+      ["git -c alias.x='!sops -d s.yaml' x", 'sops-to-stdout'],
+      ["gh alias set x --shell 'pbpaste;:'", 'pbpaste-to-stdout'],
+      ["rg --pre 'sh -c \"pbpaste\"' x", 'pbpaste-to-stdout'],
+      ['echo "$(pbpaste)"', 'pbpaste-to-stdout'],
+      ['git commit -m "x `sops -d s.yaml`"', 'sops-to-stdout'],
+      ['pbpaste>/tmp/f', 'pbpaste-to-stdout'],
+      ["echo \\' \"$(pbpaste)\"", 'pbpaste-to-stdout'],
+      ["echo \"it's $(pbpaste)\"", 'pbpaste-to-stdout'],
+    ]
+    for (const [command, finding] of denied) {
+      expect([command, findSecretCommand(command)]).toEqual([command, finding])
+    }
+  })
+})
+
 describe('tool.call Bash', () => {
   test('denies sops -d with the fix in the reason, and lets other commands run', async ($, on) => {
     on('tool.call', () => ({ result: 'ran' }))

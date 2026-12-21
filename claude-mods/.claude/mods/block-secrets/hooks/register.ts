@@ -27,8 +27,13 @@ const SAFE_DECRYPT_SINKS: readonly RegExp[] = [
   /^yq(?:\s+-o\s*=?\s*\w+)?\s+'[^',#]*\|\s*keys\s*'$/,
   /^(?:shasum|sha256sum|sha1sum|md5|md5sum)(?:\s+-a\s+\d+)?$/,
 ]
-// Commands that run a quoted script. The check reads each quoted part again.
-const SCRIPT_RUNNERS = new Set(['bash', 'sh', 'zsh', 'eval'])
+// Command forms that only show, search, or store quoted text: the first words of a stage. The check does not read their quoted words again. Any other command can run a quoted script (bash -c, ssh, watch, git -c alias), so the check reads each quoted word again.
+const TEXT_COMMANDS: readonly (readonly string[])[] = [
+  ['echo'], ['printf'], ['grep'], ['rg'],
+  ['git', 'commit'], ['git', 'tag'], ['gh', 'pr'], ['gh', 'issue'], ['glab', 'mr'], ['glab', 'issue'],
+]
+// rg --pre runs a command on each file.
+const RG_PRE = /^--pre\b/
 const MAX_SCRIPT_DEPTH = 3
 
 export const SECRET_CMD_REASONS = {
@@ -86,17 +91,89 @@ export function splitPipelines(text: string): string[][] {
   return pipelines.filter(p => p.length > 0)
 }
 
-const words = (stage: string): string[] => stage.split(/\s+/).filter(w => w !== '')
-// True when a word of the stage, outside quotes, is one of the names. Any position counts, so wrappers (sudo -u x, env, xargs) do not hide the command.
+// Characters that a backslash escapes inside double quotes.
+const DOUBLE_QUOTE_ESCAPES = new Set(['"', '\\', '$', '`'])
+
+/** The words of a stage, as the shell reads them: split on whitespace outside quotes, then remove the quotes and backslashes. */
+function words(stage: string): string[] {
+  const result: string[] = []
+  let word = ''
+  let inWord = false
+  let quote: string | null = null
+  for (let i = 0; i < stage.length; i += 1) {
+    const c = stage[i] ?? ''
+    const nextChar = stage[i + 1] ?? ''
+    if (quote === "'") {
+      if (c === "'") quote = null
+      else word += c
+    } else if (quote === '"') {
+      if (c === '"') quote = null
+      else if (c === '\\' && DOUBLE_QUOTE_ESCAPES.has(nextChar)) word += stage[++i]
+      else word += c
+    } else if (/\s/.test(c)) {
+      if (inWord) result.push(word)
+      word = ''
+      inWord = false
+    } else {
+      inWord = true
+      if (c === "'" || c === '"') quote = c
+      else if (c === '\\') word += stage[++i] ?? ''
+      // `$'…'` and `$"…"` are quotes too: drop the `$`.
+      else if (!(c === '$' && (nextChar === "'" || nextChar === '"'))) word += c
+    }
+  }
+  if (inWord) result.push(word)
+  return result
+}
+
+// The command name in a word: the text before a redirect (`pbpaste>f`), after the last `/` (a path), `=` (an option or assignment), or `!` (a git alias).
+const commandName = (word: string): string => word.replace(/[<>].*$/, '').replace(/^.*[/=!]/, '')
+
+// True when a word of the stage (see `words`) is one of the names. Text inside quotes is part of a word, so "a pbpaste b" is not pbpaste. Any position counts, so wrappers (sudo -u x, env, xargs) do not hide the command.
 const hasWord = (stage: string, names: ReadonlySet<string>): boolean =>
-  words(stage).some(w => names.has(w.replace(/^.*\//, '')))
+  words(stage).some(w => names.has(commandName(w)))
 const SOPS = new Set(['sops'])
 const PBPASTE = new Set(['pbpaste'])
 
-// The quoted parts of a stage, without the quotes: the script that bash -c or eval runs.
-const quotedParts = (stage: string): string[] => [...stage.matchAll(/'([^']*)'|"([^"]*)"/g)].map(m => m[1] ?? m[2] ?? '')
+// Characters that make a word a script: whitespace or a shell separator. A word without them is a command word, and pipelineFinding reads it.
+const SCRIPT_CHARS = /[\s;&|()<>`]/
+// The words of a stage that can be a script, such as the script of bash -c. A word equal to the stage gives no progress, so it is not read again.
+const scriptWords = (stage: string): string[] => words(stage).filter(w => SCRIPT_CHARS.test(w) && w !== stage)
+// A command substitution runs also in the text of a TEXT_COMMANDS stage, for example echo "$(pbpaste)".
+const SUBSTITUTION = /\$\(|`/
+
+/** The text of a stage outside single quotes. A substitution in single quotes does not run. */
+function outsideSingleQuotes(stage: string): string {
+  let text = ''
+  let quote: string | null = null
+  for (let i = 0; i < stage.length; i += 1) {
+    const c = stage[i] ?? ''
+    if (quote === "'") {
+      if (c === "'") quote = null
+      continue
+    }
+    if (c === '\\') {
+      text += c + (stage[i + 1] ?? '')
+      i += 1
+    } else if (c === quote) quote = null
+    else if (quote === null && (c === "'" || c === '"')) quote = c
+    if (c !== '\\') text += c
+  }
+  return text
+}
+
+// The script words of a TEXT_COMMANDS stage: only the words with a command substitution, if one runs.
+const textScriptWords = (stage: string): string[] =>
+  SUBSTITUTION.test(outsideSingleQuotes(stage)) ? scriptWords(stage).filter(w => SUBSTITUTION.test(w)) : []
 // A redirect of stdout to a file: `>`, `>>`, `1>`, `&>`. Not `2>` and not `>&2`.
 const writesFile = (stage: string): boolean => /(?:^|[^0-9>&])(?:[1&])?>>?(?!&)/.test(stage.replace(/'[^']*'|"[^"]*"/g, "''"))
+
+function isTextCommand(stage: string): boolean {
+  const [first = '', ...rest] = words(stage)
+  const stageWords = [first.replace(/^.*\//, ''), ...rest]
+  if (stageWords[0] === 'rg' && rest.some(w => RG_PRE.test(w))) return false
+  return TEXT_COMMANDS.some(form => form.every((w, i) => stageWords[i] === w))
+}
 
 function isSopsDecrypt(stage: string): boolean {
   if (!hasWord(stage, SOPS)) return false
@@ -119,7 +196,7 @@ function pipelineFinding(stages: string[]): SecretCmdFinding | null {
 
 /** The first rule that a Bash command breaks with sops or pbpaste, or null. */
 export function findSecretCommand(command: string, depth = 0): SecretCmdFinding | null {
-  if (!SECRET_CMD_WORD.test(command)) return null
+  if (!SECRET_CMD_WORD.test(command.replace(/['"\\]/g, ''))) return null
   for (const stages of splitPipelines(command)) {
     const finding = pipelineFinding(stages) ?? scriptFinding(stages, depth)
     if (finding !== null) return finding
@@ -127,13 +204,13 @@ export function findSecretCommand(command: string, depth = 0): SecretCmdFinding 
   return null
 }
 
-// A finding in the script of a bash -c, sh -c, or eval stage.
+// A finding in a quoted script: the script words of each stage. For a TEXT_COMMANDS stage, only the words with a command substitution.
 function scriptFinding(stages: string[], depth: number): SecretCmdFinding | null {
   // Too deep to read: deny, because the script holds sops or pbpaste.
   if (depth >= MAX_SCRIPT_DEPTH) return 'sops-to-stdout'
-  for (const stage of stages.filter(s => hasWord(s, SCRIPT_RUNNERS))) {
-    const unquoted = stage.replace(/'[^']*'|"[^"]*"/g, ' ')
-    for (const script of [...quotedParts(stage), unquoted]) {
+  for (const stage of stages) {
+    const scripts = isTextCommand(stage) ? textScriptWords(stage) : scriptWords(stage)
+    for (const script of scripts) {
       const finding = findSecretCommand(script, depth + 1)
       if (finding !== null) return finding
     }
