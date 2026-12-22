@@ -23,18 +23,22 @@
   "skillOverrides": {
     "code-review": "off"
   },
-  "disableRemoteControl": true,
-  "disableWorkflows": true,
-  "disableArtifact": true,
   "hooks": {
     "SessionStart": [
       {
         "hooks": [
-          { "type": "command", "command": "/bin/sh -c 'rex __internal session-start --agent claude 2>/dev/null || true'", "timeout": 5 }
+          {
+            "type": "command",
+            "command": "/bin/sh -c 'rex __internal session-start --agent claude 2>/dev/null || true'",
+            "timeout": 5
+          }
         ]
       }
     ]
   },
+  "disableRemoteControl": true,
+  "disableWorkflows": true,
+  "disableArtifact": true,
   "enabledPlugins": {
     "security-guidance@claude-plugins-official": true,
     "mattpocock-skills@mattpocock": true
