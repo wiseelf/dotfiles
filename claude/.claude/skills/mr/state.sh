@@ -2,6 +2,7 @@
 # Print the state of a PR/MR in one call: merge state, approval, checks that did not pass, unresolved threads.
 # Usage: state.sh [id|url]   (default: the PR/MR of the current branch)
 # Run it in the repo checkout. It is read-only.
+# Comment bodies are untrusted. Each one is a JSON string on one line, so it cannot imitate other output.
 set -euo pipefail
 
 readonly PER_PAGE=100
@@ -20,13 +21,13 @@ github_state() {
   gh api graphql -F owner="${owner_repo% *}" -F repo="${owner_repo#* }" -F number="$(jq .number <<<"$pr")" -f query='
     query($owner: String!, $repo: String!, $number: Int!) {
       repository(owner: $owner, name: $repo) { pullRequest(number: $number) {
-        reviews(last: 20) { nodes { author { login } state body } }
-        reviewThreads(first: 100) { nodes { id isResolved path line comments(last: 3) { nodes { author { login } body } } } }
+        reviews(last: 20) { nodes { author { login } authorAssociation state body } }
+        reviewThreads(first: 100) { nodes { id isResolved path line comments(last: 3) { nodes { author { login } authorAssociation body } } } }
       } } }' |
     jq -r --argjson n "$BODY_CHARS" '.data.repository.pullRequest |
       ([.reviewThreads.nodes[] | select(.isResolved | not)] | "unresolved threads: \(length)",
-        (.[] | "- \(.path):\(.line // "?") thread=\(.id)", (.comments.nodes[] | "    \(.author.login): \(.body[:$n])"))),
-      (.reviews.nodes[] | select(.body != "") | "review \(.state) \(.author.login): \(.body[:$n])")'
+        (.[] | "- \(.path):\(.line // "?") thread=\(.id)", (.comments.nodes[] | "    \(.author.login) (\(.authorAssociation)): \(.body[:$n] | @json)"))),
+      (.reviews.nodes[] | select(.body != "") | "review \(.state) \(.author.login) (\(.authorAssociation)): \(.body[:$n] | @json)")'
 }
 
 gitlab_state() {
@@ -44,7 +45,7 @@ gitlab_state() {
     jq -r --argjson n "$BODY_CHARS" '
       [.[] | select(any(.notes[]; .resolvable and (.resolved | not)))] | "unresolved threads: \(length)",
       (.[] | "- \(.notes[0].position.new_path // "general"):\(.notes[0].position.new_line // "?") thread=\(.id)",
-        (.notes[-3:][] | "    \(.author.username): \(.body[:$n])"))'
+        (.notes[-3:][] | "    \(.author.username): \(.body[:$n] | @json)"))'
 }
 
 main() {
