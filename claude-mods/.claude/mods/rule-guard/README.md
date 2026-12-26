@@ -14,14 +14,18 @@ It finds a command after `;`, `&&`, `|`, `$(…)`, `bash -c`, `eval`, `find -exe
 
 The repo of a git call is the session folder, changed by each `cd` and `git -C` on the line. A folder with a variable in it is denied, because the hook cannot know the repo.
 
-It does not block `gh pr merge` or `glab mr merge`.
+It does not block `gh pr merge` or `glab mr merge`, except in a worker session.
 
 In a REPL script, it ignores comments, strings and template text. A `$` command in a script goes through the Bash hook.
 
+## Worker sessions
+
+If `CLAUDE_WORKER=1` is in the environment, the hook also denies `git push`, `git stash` (not `list` or `show`), `gh pr create|merge`, and `glab mr create|merge`. It finds each form, for example `git -C <dir> push`. The orchestrator makes these calls. It also examines `"$(…)"` and backticks in double quotes. A call through `gh api`, `glab api`, or a git alias is not seen.
+
 ## Limits
 
-- A command inside double quotes, such as `"$(sleep 10)"`, is not seen.
-- A command that does not contain `git`, `sed`, `gsed`, `perl` or `sleep` goes through without a check.
+- A command inside double quotes, such as `"$(sleep 10)"`, is not seen. The worker rules see it.
+- A command that does not contain `git`, `sed`, `gsed`, `perl`, `sleep`, `gh` or `glab` goes through without a check.
 - In the REPL, a wait through `setTimeout`, or through `sleep` under another name, is not seen.
 - A REPL script that does not contain `sleep(` goes through without a check.
 - If the hook fails, the `.catch` denies the command (fail-closed). The word filter above limits this to commands with those words.

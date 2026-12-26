@@ -64,7 +64,7 @@ describe('refspecTarget', () => {
   })
 })
 
-type Repo = { hasOrigin?: boolean; defaultHead?: string | null; current?: string | null; push?: string | null }
+type Repo = { isWorker?: boolean; hasOrigin?: boolean; defaultHead?: string | null; current?: string | null; push?: string | null }
 
 /** Registers a fake repo beneath the mod. `run` sends a Bash command through the mod and returns its result and the argv of each process. */
 function fakeRepo($: any, on: any) {
@@ -82,7 +82,8 @@ function fakeRepo($: any, on: any) {
   on('session.cwd', () => ({ value: '/repo' }))
   on('process.run', (_: unknown, e: { argv: string[] }) => {
     calls.push(e.argv)
-    const value = e.argv[0] === 'printenv' ? '/home/me' : answer(e.argv.slice(3).join(' '))
+    const env: Record<string, string | null> = { HOME: '/home/me', CLAUDE_WORKER: repo.isWorker ? '1' : null }
+    const value = e.argv[0] === 'printenv' ? (env[e.argv[1] ?? ''] ?? null) : answer(e.argv.slice(3).join(' '))
     return { value: { exitCode: value === null ? 1 : 0, stdout: value ?? '', stderr: '' } }
   })
   on('tool.call', () => ({ result: 'ran' }))
@@ -155,10 +156,55 @@ describe('git push', () => {
   })
 })
 
+describe('worker', () => {
+  const publish = [
+    'git push origin feat/x',
+    'git -C /repo/.worktrees/x push --dry-run origin HEAD',
+    'cd /repo && git push',
+    "bash -c 'git -C /repo push'",
+    'git -c user.name=x stash',
+    'git stash pop',
+    'gh pr create --fill',
+    'gh -R me/repo pr merge 3 --squash',
+    'gh pr -R me/repo create',
+    'glab mr create --fill',
+    'glab mr merge 3',
+    'gh pr --title x create',
+    'gh pr --body=x merge 3',
+    'git --attr-source HEAD push',
+    'url="$(gh pr create --fill)"',
+    'echo "done: `git push`"',
+    'echo "$(cd /repo; git push)"',
+    `bash -c "bash -c 'eval eval eval git push'"`,
+  ]
+
+  test('denies push, stash, and PR/MR create or merge in each form', async ($, on) => {
+    const run = fakeRepo($, on)
+    for (const command of publish) {
+      const { result } = await run(command, { isWorker: true })
+      expect([command, String(result.deny)]).toEqual([command, expect.stringContaining('a worker must not run')])
+    }
+  })
+
+  test('allows the same calls in a session that is not a worker', async ($, on) => {
+    const run = fakeRepo($, on)
+    for (const command of publish) {
+      expect([command, (await run(command)).result]).toEqual([command, { result: 'ran' }])
+    }
+  })
+
+  test('allows a worker to commit on its branch and to read', async ($, on) => {
+    const run = fakeRepo($, on)
+    for (const command of ["git commit -m 'push'", 'git stash list', 'git fetch origin', 'gh pr view 3', 'gh pr checks 3', 'glab mr view 3', 'git log --grep push', 'gh pr list --search merge', 'gh pr view 3 --json merge', 'echo "$(git log -1)"', "git commit -m \"$(cat <<'EOF'\nfix: a (b\n\ngit push comes later\nEOF\n)\""]) {
+      expect([command, (await run(command, { isWorker: true })).result]).toEqual([command, { result: 'ran' }])
+    }
+  })
+})
+
 describe('guard', () => {
   test('passes a command with no guarded word without a git call', async ($, on) => {
     const run = fakeRepo($, on)
-    const { result, calls } = await run('gh pr merge 3 --squash')
+    const { result, calls } = await run('rg push src')
     expect(result).toEqual({ result: 'ran' })
     expect(calls).toEqual([])
   })

@@ -37,6 +37,11 @@ export function register(on) {
     if (risk === null) {
       return next(e);
     }
+    // Nobody looks at the pane of a worker, so a hold there only waits for the timeout.
+    if (await isWorker($)) {
+      await logDecision($, { decision: "worker", risk, cwd: sessionCwd, command });
+      return { deny: `Blast Radius did not run this command: ${risk.label} in a worker session. Send the orchestrator the exact command and the reason, then wait for the answer. Do not try a different command for the same effect.` };
+    }
     // One hold at a time. If another risky call is already held (a subagent's,
     // say), wait until it is answered. `held` is claimed with no await between
     // the check and the claim, so two waiting calls can't both get through.
@@ -132,6 +137,16 @@ export function register(on) {
     }
     return draw($.ui.resolve(e), held);
   });
+}
+
+/** True in a worker session: the orchestrate skill starts each worker with CLAUDE_WORKER=1. If the check fails, the command is held. */
+async function isWorker($) {
+  try {
+    const run = await $.process.run(["printenv", "CLAUDE_WORKER"], { timeoutMs: 5000 });
+    return run.exitCode === 0 && run.stdout.trim() === "1";
+  } catch {
+    return false;
+  }
 }
 
 // The tmux status bar shows the state of each session (see tmux/claude-state.sh).

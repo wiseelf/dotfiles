@@ -67,7 +67,8 @@ Publish without approval. The user reviews the text in the PR/MR.
    - GitHub: `gh pr create --base <base> --title "<title>" --body-file <file>`
    - GitLab: `glab mr create --target-branch <base> --title "<title>" --description "$(cat <file>)"`
 3. To update an existing PR/MR, use `gh pr edit --body-file <file>` or `glab mr update <id> --description "$(cat <file>)"`.
-4. Give the user the title and the URL. Do not show the description in chat.
+4. Get the URL with `gh pr view <branch> --json url -q .url 2>/dev/null` or `glab mr view <branch> -F json | jq -r .web_url`. Do not read it from the output of the create command: `gh` prints hints on stderr, and they can come after the URL.
+5. Give the user the title and the URL. Do not show the description in chat.
 
 ## Common mistakes
 

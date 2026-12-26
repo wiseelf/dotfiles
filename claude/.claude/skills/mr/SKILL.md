@@ -39,7 +39,7 @@ Each integration is optional. If an integration is not detected, skip its steps.
 
 ## watch [id|url]
 
-Default target: the PR/MR of the current branch. Repeat these steps until the pipeline passes and no unresolved thread is left, or until a fix needs the user.
+Default target: the PR/MR of the current branch. Repeat steps 1 to 8 until the pipeline passes and no unresolved thread is left, or until a fix needs the user. Then do step 9.
 
 1. Wait for the pipeline: `gh pr checks --watch` or `glab ci status --live`.
 2. GitLab: show the jobs of the head pipeline and of its child pipelines. In the repo checkout, run `~/.claude/skills/mr/pipeline-state.sh <iid>`.
@@ -51,6 +51,10 @@ Default target: the PR/MR of the current branch. Repeat these steps until the pi
 6. Review bot: read its findings. If it did not approve, find the cause and tell the user.
 7. Fix each real problem. Commit with the `commit` skill and push.
 8. Reply to each thread that you fixed. Do not resolve a thread that a person opened.
+9. Watch for the merge with the Monitor tool. Never merge it yourself.
+   - GitHub: `gh event listen --resource <pr-url> --event com.github.pull_request.state.changed.v1 --timeout 30m`. It ends at the first event, or with status 8 at the timeout. Then start it again.
+   - GitLab: a loop that reads `glab mr view <id> -F json | jq -r .state` each 60 seconds and prints one line when the state changes.
+   - After each start and each event, read the state: `gh pr view <id> --json state -q .state 2>/dev/null`. If it is merged, run `done`. If it is closed, tell the user.
 
 Stop and ask the user when a fix changes the design, when a finding is a false positive, or after 3 rounds on the same failure.
 
@@ -64,13 +68,13 @@ Report as a short checklist: pipeline state, threads left, Sonar state, the bot 
 
 ## done
 
-Run this after the user says that the PR/MR is merged.
+Run this after the user says that the PR/MR is merged, or after `watch` finds the merge.
 
 1. Make sure that the PR/MR is merged: `gh pr view --json state,mergedAt` or `glab mr view <id> -F json`. If it is not merged, stop and tell the user.
 2. Find the worktree of the branch: `git worktree list`. If `git -C <worktree> status --porcelain` shows changes, stop and tell the user.
-3. Change the working directory to the main checkout (the first path in `git worktree list`). Then remove the worktree: `git worktree remove <path>`. This keeps the working directory of the session valid.
-4. In the main checkout, run `git switch <default-branch>`, `git pull --ff-only`, and `git fetch --prune`.
-5. Delete the local branch: `git branch -d <branch>`. If `-d` refuses (for example after a squash merge), and step 1 showed the merge, use `-D`.
+3. In the main checkout (the first path in `git worktree list`), run `git -C <main> switch <default-branch>`, `git -C <main> pull --ff-only`, and `git -C <main> fetch --prune`.
+4. Remove the worktree and the branch in one last script: `cd <main> && git worktree remove <path> && git branch -d <branch>`. Do not run other commands in that script: the shell can start in the removed folder, and then each command fails.
+5. If `-d` refuses (for example after a squash merge), and step 1 showed the merge, use `-D`.
 6. Ticket tracker and post-merge extras: do the steps of the overlay. Show each change to the user before you send it.
 7. If the user gave an ordered list of MRs, show the list with each item marked done or open, and name the next one.
 8. Suggest `/clear` before the next task. The next task does not need the context of this one.

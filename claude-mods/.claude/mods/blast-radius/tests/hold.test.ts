@@ -3,10 +3,10 @@ import { describe, expect, mock, test } from "claude-code/testing";
 const OK = { exitCode: 0, stdout: "", stderr: "" };
 const LOG_FAILED_TOAST = "Blast Radius: couldn't write the decision log";
 
-type Setup = { button: "proceed" | "cancel"; isWriteFailing: boolean; command?: string };
+type Setup = { button: "proceed" | "cancel"; isWriteFailing: boolean; command?: string; isWorker?: boolean };
 
 /** Holds the command (`git reset --hard` by default), presses a button, and returns the hook result, the logged lines and the toasts. */
-async function hold($: any, on: any, { button, isWriteFailing, command = "git reset --hard" }: Setup) {
+async function hold($: any, on: any, { button, isWriteFailing, command = "git reset --hard", isWorker = false }: Setup) {
   const records: string[] = [];
   const toasts: string[] = [];
   let isPressed = false;
@@ -23,6 +23,9 @@ async function hold($: any, on: any, { button, isWriteFailing, command = "git re
         throw new Error("disk full");
       }
     }
+    if (e.argv[0] === "printenv") {
+      return { value: isWorker ? { ...OK, stdout: "1\n" } : { ...OK, exitCode: 1 } };
+    }
     if (e.argv[0] === "sleep" && !isPressed) {
       isPressed = true;
       const pane = await $.ui.mount({ plugin: "blast-radius", surface: "terminal", component: "Pane", requestId: "blast-radius", props: {} });
@@ -35,6 +38,15 @@ async function hold($: any, on: any, { button, isWriteFailing, command = "git re
   const result = await $.tool.call({ tool: "Bash", command });
   return { result, records: records.map((r) => JSON.parse(r)), toasts };
 }
+
+describe("worker", () => {
+  test("denies at once, with no pane, and logs the decision", async ($, on) => {
+    const { result, records } = await hold($, on, { button: "proceed", isWriteFailing: false, isWorker: true });
+
+    expect(result.deny).toContain("Send the orchestrator the exact command");
+    expect(records.map((r) => r.decision)).toEqual(["worker"]);
+  });
+});
 
 describe("decision log", () => {
   test("logs Proceed, and a failed write does not change the decision", async ($, on) => {
