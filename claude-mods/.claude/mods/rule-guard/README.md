@@ -20,11 +20,11 @@ In a REPL script, it ignores comments, strings and template text. A `$` command 
 
 ## Worker sessions
 
-If `CLAUDE_WORKER=1` is in the environment, the hook also denies `git push`, `git stash` (not `list` or `show`), `gh pr create|merge`, and `glab mr create|merge`. It finds each form, for example `git -C <dir> push`. The orchestrator makes these calls. A call through `gh api`, `glab api`, or a git alias is not seen.
+If `CLAUDE_WORKER=1` is in the environment, the hook also denies `git push`, `git stash` (not `list` or `show`), `gh pr create|merge`, and `glab mr create|merge`. It finds each form, for example `git -C <dir> push`. The orchestrator makes these calls. It also examines `"$(…)"` and backticks in double quotes. A call through `gh api`, `glab api`, or a git alias is not seen.
 
 ## Limits
 
-- A command inside double quotes, such as `"$(sleep 10)"`, is not seen.
+- A command inside double quotes, such as `"$(sleep 10)"`, is not seen. The worker rules see it.
 - A command that does not contain `git`, `sed`, `gsed`, `perl`, `sleep`, `gh` or `glab` goes through without a check.
 - In the REPL, a wait through `setTimeout`, or through `sleep` under another name, is not seen.
 - A REPL script that does not contain `sleep(` goes through without a check.

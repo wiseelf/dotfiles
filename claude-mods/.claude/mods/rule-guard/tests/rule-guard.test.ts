@@ -169,6 +169,13 @@ describe('worker', () => {
     'gh pr -R me/repo create',
     'glab mr create --fill',
     'glab mr merge 3',
+    'gh pr --title x create',
+    'gh pr --body=x merge 3',
+    'git --attr-source HEAD push',
+    'url="$(gh pr create --fill)"',
+    'echo "done: `git push`"',
+    'echo "$(cd /repo; git push)"',
+    `bash -c "bash -c 'eval eval eval git push'"`,
   ]
 
   test('denies push, stash, and PR/MR create or merge in each form', async ($, on) => {
@@ -188,7 +195,7 @@ describe('worker', () => {
 
   test('allows a worker to commit on its branch and to read', async ($, on) => {
     const run = fakeRepo($, on)
-    for (const command of ["git commit -m 'push'", 'git stash list', 'git fetch origin', 'gh pr view 3', 'gh pr checks 3', 'glab mr view 3', 'git log --grep push']) {
+    for (const command of ["git commit -m 'push'", 'git stash list', 'git fetch origin', 'gh pr view 3', 'gh pr checks 3', 'glab mr view 3', 'git log --grep push', 'gh pr list --search merge', 'gh pr view 3 --json merge', 'echo "$(git log -1)"', "git commit -m \"$(cat <<'EOF'\nfix: a (b\n\ngit push comes later\nEOF\n)\""]) {
       expect([command, (await run(command, { isWorker: true })).result]).toEqual([command, { result: 'ran' }])
     }
   })

@@ -153,7 +153,7 @@ const WRAPPERS = new Map<string, ReadonlySet<string>>([
 ])
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh'])
 const FIND_EXEC = new Set(['-exec', '-execdir', '-ok', '-okdir'])
-const GIT_VALUED = new Set(['-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--super-prefix'])
+const GIT_VALUED = new Set(['-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--super-prefix', '--attr-source'])
 
 const basename = (word: string): string => word.slice(word.lastIndexOf('/') + 1)
 
@@ -187,7 +187,7 @@ type Context = { isFirst: boolean; dirs: string[]; depth: number }
 /** The rule breaks in a command line, and its git commit and push calls with their directories. */
 export function analyze(command: string, dirs: string[] = [], depth = 0): Analysis {
   const result: Analysis = { findings: [], git: [], publish: [] }
-  if (depth > MAX_NESTING) return result
+  if (depth > MAX_NESTING) return { ...result, publish: ['a deeply nested command'] }
   let currentDirs = dirs
   splitCommands(command).forEach((words, index) => {
     const argv = commandArgv(words)
@@ -324,21 +324,21 @@ function gitCall(args: string[], dirs: string[]): GitCall | null {
 // ---- Worker sessions: calls that only the orchestrator can make ----
 
 const STASH_READS = new Set(['list', 'show'])
-const HOST_CLI_VALUED = new Set(['-R', '--repo'])
 const HOST_CLI_PUBLISH = new Map<string, { group: string; verbs: ReadonlySet<string> }>([
   ['gh', { group: 'pr', verbs: new Set(['create', 'new', 'merge']) }],
   ['glab', { group: 'mr', verbs: new Set(['create', 'new', 'merge', 'accept']) }],
 ])
 
-/** The words of a gh or glab call that are not options. */
-function hostCliWords(args: string[]): string[] {
-  const words: string[] = []
-  for (let i = 0; i < args.length; i += 1) {
-    const arg = args[i] ?? ''
-    if (HOST_CLI_VALUED.has(arg)) i += 1
-    else if (!arg.startsWith('-')) words.push(arg)
+/** Where the next subcommand can be. A word after an option can be its value or the subcommand, so both words count. */
+function subcommandIndexes(args: string[], start: number): number[] {
+  const indexes: number[] = []
+  for (let i = start; i < args.length; i += 1) {
+    if (args[i]?.startsWith('-')) continue
+    indexes.push(i)
+    const before = i > start ? (args[i - 1] ?? '') : ''
+    if (!before.startsWith('-') || before.includes('=')) break
   }
-  return words
+  return indexes
 }
 
 /** The name of a push, stash, or PR/MR create or merge call. Null for each other command. */
@@ -350,8 +350,24 @@ function publishCall(name: string, args: string[]): string | null {
   }
   const rule = HOST_CLI_PUBLISH.get(name)
   if (rule === undefined) return null
-  const [group, verb] = hostCliWords(args)
-  return group === rule.group && rule.verbs.has(verb ?? '') ? `${name} ${group} ${verb}` : null
+  const verb = subcommandIndexes(args, 0)
+    .filter(i => args[i] === rule.group)
+    .flatMap(i => subcommandIndexes(args, i + 1))
+    .map(i => args[i] ?? '')
+    .find(word => rule.verbs.has(word))
+  return verb === undefined ? null : `${name} ${rule.group} ${verb}`
+}
+
+const SUBSTITUTION = /\$\(|`/g
+
+/** The first publish call of a line, also in a "$(…)" or a backtick in double quotes. The parser keeps those as text. */
+export function findPublish(command: string): string | null {
+  const starts = [...command.matchAll(SUBSTITUTION)].map(match => match.index + match[0].length)
+  for (const start of [0, ...starts]) {
+    const publish = analyze(command.slice(start)).publish[0]
+    if (publish !== undefined) return publish
+  }
+  return null
 }
 
 // ---- git push: which branches a push writes ----
@@ -555,8 +571,8 @@ export const register: Register = on => {
     const analysis = analyze(command)
     const finding = analysis.findings[0]
     if (finding !== undefined) return { deny: `${$.plugin.name}: ${REASONS[finding]}` }
-    const publish = analysis.publish[0]
-    if (publish !== undefined && (await isWorker($))) {
+    const publish = findPublish(command)
+    if (publish !== null && (await isWorker($))) {
       return { deny: `${$.plugin.name}: a worker must not run ${publish}. Only the orchestrator does this. Send the orchestrator a message, and do not try a different command.` }
     }
     if (analysis.git.length === 0) return next(e)
