@@ -1,6 +1,6 @@
 ---
 name: fork-task
-description: Use when the user asks to fork, hand off, or delegate a task to a new Claude session in another local directory or repo, or when a change spans several repos and another repo needs its own session.
+description: Use when the user asks to fork, hand off, or delegate a task to a new Claude session in another local directory or repo, or when a change spans several repos and another repo needs its own session. If one session must control several workers, use orchestrate.
 user-invocable: true
 allowed-tools: Bash, Read, Write
 ---
