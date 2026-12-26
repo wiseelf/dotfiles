@@ -46,6 +46,10 @@ The pane does not show the whole command, so it does not scroll. It shows the to
 
 When the pane waits for an answer, the mod sets the tmux state of the session to `waiting` with `~/.config/tmux/claude-state.sh`. The status bar then shows `●`. The pane is not a permission prompt, so the `Notification` hook does not fire for it.
 
+## Worker sessions
+
+If `CLAUDE_WORKER=1` is in the environment, the mod does not open the pane. It denies the command immediately and tells the worker to ask the orchestrator.
+
 ## Decision log
 
 Each held command adds one JSON line to `~/.claude/blast-radius.log`. If `XDG_STATE_HOME` is set, the file is `$XDG_STATE_HOME/claude/blast-radius.log`. The mod creates the file with mode `0600`.
@@ -54,7 +58,7 @@ Each held command adds one JSON line to `~/.claude/blast-radius.log`. If `XDG_ST
 {"ts":"2026-11-24T08:00:00.000Z","decision":"proceed","kind":"rm","label":"rm -rf","cwd":"/repo","segment":"rm -rf build","targets":["/repo/build"],"command":"make && rm -rf build"}
 ```
 
-- `decision` is `proceed`, `cancel`, `timeout`, `interrupted` or `error`.
+- `decision` is `proceed`, `cancel`, `timeout`, `interrupted`, `error` or `worker`.
 - `targets` is the list from the pane (paths, resources, releases, branches), or `null`. An unresolved path shows as written, with ` (unresolved)` after it.
 - The log removes heredoc bodies. The masking is best effort: a quoted value with spaces can keep its end. It masks secret flags (`--token`, `--password`, `--api-key`), `NAME=value` assignments, URL credentials and `Authorization` headers. Then it cuts each text at 1000 characters.
 - If the write fails, the mod shows a toast. The decision does not change.

@@ -9,7 +9,7 @@ const MAX_SLEEP_SECONDS = 5
 const MAX_NESTING = 3
 const GIT_TIMEOUT_MS = 5000
 // A command without one of these words skips the parser, so a parser bug can only affect these commands.
-const GUARDED_WORD = /\b(?:git|sed|gsed|perl|sleep)\b/
+const GUARDED_WORD = /\b(?:git|sed|gsed|perl|sleep|gh|glab)\b/
 
 const REASONS = {
   sleep:
@@ -22,7 +22,8 @@ const REASONS = {
 
 export type Finding = keyof typeof REASONS
 export type GitCall = { kind: 'commit' | 'push'; args: string[]; dirs: string[] }
-export type Analysis = { findings: Finding[]; git: GitCall[] }
+// publish: the calls that only the orchestrator of a run can make, for example 'git push'.
+export type Analysis = { findings: Finding[]; git: GitCall[]; publish: string[] }
 
 // ---- Lexer: split a command line into simple commands (word lists) ----
 
@@ -185,7 +186,7 @@ type Context = { isFirst: boolean; dirs: string[]; depth: number }
 
 /** The rule breaks in a command line, and its git commit and push calls with their directories. */
 export function analyze(command: string, dirs: string[] = [], depth = 0): Analysis {
-  const result: Analysis = { findings: [], git: [] }
+  const result: Analysis = { findings: [], git: [], publish: [] }
   if (depth > MAX_NESTING) return result
   let currentDirs = dirs
   splitCommands(command).forEach((words, index) => {
@@ -211,6 +212,8 @@ function analyzeArgv(argv: string[], ctx: Context, result: Analysis): void {
     const call = gitCall(args, ctx.dirs)
     if (call !== null) result.git.push(call)
   }
+  const publish = publishCall(name, args)
+  if (publish !== null) result.publish.push(publish)
   const nested = nestedScript(name, args)
   if (nested !== null) merge(result, analyze(nested, ctx.dirs, ctx.depth + 1))
   if (name === 'find') {
@@ -221,6 +224,7 @@ function analyzeArgv(argv: string[], ctx: Context, result: Analysis): void {
 function merge(into: Analysis, from: Analysis): void {
   into.findings.push(...from.findings)
   into.git.push(...from.git)
+  into.publish.push(...from.publish)
 }
 
 function nestedScript(name: string, args: string[]): string | null {
@@ -297,7 +301,10 @@ export function perlEditsInPlace(args: string[]): boolean {
   return false
 }
 
-function gitCall(args: string[], dirs: string[]): GitCall | null {
+type GitSubcommand = { sub: string | undefined; rest: string[]; dirs: string[] }
+
+/** The git subcommand after the global options, its args, and the directories. */
+function gitSubcommand(args: string[], dirs: string[]): GitSubcommand {
   const callDirs = [...dirs]
   let i = 0
   for (let arg = args[i]; arg !== undefined && arg.startsWith('-'); arg = args[i]) {
@@ -305,10 +312,46 @@ function gitCall(args: string[], dirs: string[]): GitCall | null {
     if (arg.startsWith('--work-tree=')) callDirs.push(arg.slice('--work-tree='.length))
     i += arg === '-C' || GIT_VALUED.has(arg) ? 2 : 1
   }
-  const sub = args[i]
-  const rest = args.slice(i + 1)
+  return { sub: args[i], rest: args.slice(i + 1), dirs: callDirs }
+}
+
+function gitCall(args: string[], dirs: string[]): GitCall | null {
+  const { sub, rest, dirs: callDirs } = gitSubcommand(args, dirs)
   if (rest.includes('-h') || rest.includes('--help')) return null
   return sub === 'commit' || sub === 'push' ? { kind: sub, args: rest, dirs: callDirs } : null
+}
+
+// ---- Worker sessions: calls that only the orchestrator can make ----
+
+const STASH_READS = new Set(['list', 'show'])
+const HOST_CLI_VALUED = new Set(['-R', '--repo'])
+const HOST_CLI_PUBLISH = new Map<string, { group: string; verbs: ReadonlySet<string> }>([
+  ['gh', { group: 'pr', verbs: new Set(['create', 'new', 'merge']) }],
+  ['glab', { group: 'mr', verbs: new Set(['create', 'new', 'merge', 'accept']) }],
+])
+
+/** The words of a gh or glab call that are not options. */
+function hostCliWords(args: string[]): string[] {
+  const words: string[] = []
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i] ?? ''
+    if (HOST_CLI_VALUED.has(arg)) i += 1
+    else if (!arg.startsWith('-')) words.push(arg)
+  }
+  return words
+}
+
+/** The name of a push, stash, or PR/MR create or merge call. Null for each other command. */
+function publishCall(name: string, args: string[]): string | null {
+  if (name === 'git') {
+    const { sub, rest } = gitSubcommand(args, [])
+    if (sub === 'push') return 'git push'
+    return sub === 'stash' && !STASH_READS.has(rest[0] ?? '') ? 'git stash' : null
+  }
+  const rule = HOST_CLI_PUBLISH.get(name)
+  if (rule === undefined) return null
+  const [group, verb] = hostCliWords(args)
+  return group === rule.group && rule.verbs.has(verb ?? '') ? `${name} ${group} ${verb}` : null
 }
 
 // ---- git push: which branches a push writes ----
@@ -457,6 +500,12 @@ async function homeDir($: EngineInterface): Promise<string | null> {
   return ran.exitCode === 0 ? String(ran.stdout).trim() : null
 }
 
+/** True in a worker session: the orchestrate skill starts each worker with CLAUDE_WORKER=1. */
+async function isWorker($: EngineInterface): Promise<boolean> {
+  const ran = await $.process.run(['printenv', 'CLAUDE_WORKER'], { timeoutMs: GIT_TIMEOUT_MS })
+  return ran.exitCode === 0 && String(ran.stdout).trim() === '1'
+}
+
 /** The directory after each cd and -C, or null when a part holds a variable or ~ cannot be found. */
 async function resolveDir($: EngineInterface, cwd: string, dirs: string[]): Promise<string | null> {
   let dir = cwd
@@ -506,6 +555,10 @@ export const register: Register = on => {
     const analysis = analyze(command)
     const finding = analysis.findings[0]
     if (finding !== undefined) return { deny: `${$.plugin.name}: ${REASONS[finding]}` }
+    const publish = analysis.publish[0]
+    if (publish !== undefined && (await isWorker($))) {
+      return { deny: `${$.plugin.name}: a worker must not run ${publish}. Only the orchestrator does this. Send the orchestrator a message, and do not try a different command.` }
+    }
     if (analysis.git.length === 0) return next(e)
     const cwd = await $.session.cwd()
     for (const call of analysis.git) {
