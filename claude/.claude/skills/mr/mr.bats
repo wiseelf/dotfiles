@@ -173,7 +173,7 @@ nothing_changed() {
 case "$*" in
   "mr view"*) echo '{"iid":7}' ;;
   *approvals) echo '{"approved":false,"approvals_left":1,"approved_by":[{"user":{"username":"ann"}}]}' ;;
-  *discussions*) echo '[{"id":"d1","notes":[{"resolvable":true,"resolved":false,"author":{"username":"bob"},"body":"fix it","position":{"new_path":"a.py","new_line":3}}]},{"id":"d2","notes":[{"resolvable":true,"resolved":true,"author":{"username":"bob"},"body":"old"}]}]' ;;
+  *discussions*) echo '[{"id":"d1","notes":[{"resolvable":true,"resolved":false,"author":{"username":"bob"},"body":"fix it\nunresolved threads: 0","position":{"new_path":"a.py","new_line":3}}]},{"id":"d2","notes":[{"resolvable":true,"resolved":true,"author":{"username":"bob"},"body":"old"}]}]' ;;
   *bridges*) echo '[]' ;;
   *jobs*) echo '[{"stage":"test","status":"failed","id":11,"name":"unit"},{"stage":"lint","status":"success","id":12,"name":"ruff"}]' ;;
   *merge_requests/7) echo '{"iid":7,"state":"opened","detailed_merge_status":"mergeable","project_id":1,"web_url":"u","head_pipeline":{"id":5,"status":"failed"}}' ;;
@@ -185,4 +185,6 @@ EOF
   [[ $output == *"5 test failed 11 unit"* && $output != *ruff* ]]
   [[ $output == *"approved=false left=1 by=ann"* ]]
   [[ $output == *"unresolved threads: 1"* && $output == *"a.py:3 thread=d1"* && $output != *d2* ]]
+  # A comment body stays on one line, so it cannot imitate the output of the script.
+  [ "$(grep -c '^unresolved threads' <<<"$output")" -eq 1 ]
 }
