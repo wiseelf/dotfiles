@@ -42,9 +42,9 @@ Each integration is optional. If an integration is not detected, skip its steps.
 Default target: the PR/MR of the current branch. Repeat steps 1 to 8 until the pipeline passes and no unresolved thread is left, or until a fix needs the user. Then do step 9.
 
 1. Wait for the pipeline: `gh pr checks --watch` or `glab ci status --live`.
-2. GitLab: show the jobs of the head pipeline and of its child pipelines. In the repo checkout, run `~/.claude/skills/mr/pipeline-state.sh <iid>`.
-3. If a job failed, read its log: `gh run view <run-id> --log-failed` or `glab ci trace <job-id>`.
-4. Read the unresolved review threads:
+2. In the repo checkout, run `~/.claude/skills/mr/state.sh [id|url]`. One call shows the merge state, the approval, the checks that did not pass (GitLab: with child pipelines), and the unresolved threads.
+3. If a job failed, read its log: `gh run view <run-id> --log-failed` or `glab ci trace <job-id>`. In later rounds, read only new failures and new threads.
+4. If you need the full text of a thread:
    - GitHub: `gh pr view --comments` and `gh api repos/{owner}/{repo}/pulls/<n>/comments`.
    - GitLab: `glab api "projects/:id/merge_requests/<iid>/discussions?per_page=100"`, filter `resolved == false`.
 5. Sonar: read the new issues and the quality gate of the PR/MR.
@@ -70,17 +70,17 @@ Report as a short checklist: pipeline state, threads left, Sonar state, the bot 
 
 Run this after the user says that the PR/MR is merged, or after `watch` finds the merge.
 
-1. Make sure that the PR/MR is merged: `gh pr view --json state,mergedAt` or `glab mr view <id> -F json`. If it is not merged, stop and tell the user.
-2. Find the worktree of the branch: `git worktree list`. If `git -C <worktree> status --porcelain` shows changes, stop and tell the user.
-3. In the main checkout (the first path in `git worktree list`), run `git -C <main> switch <default-branch>`, `git -C <main> pull --ff-only`, and `git -C <main> fetch --prune`.
-4. Remove the worktree and the branch in one last script: `cd <main> && git worktree remove <path> && git branch -d <branch>`. Do not run other commands in that script: the shell can start in the removed folder, and then each command fails.
-5. If `-d` refuses (for example after a squash merge), and step 1 showed the merge, use `-D`.
-6. Ticket tracker and post-merge extras: do the steps of the overlay. Show each change to the user before you send it.
-7. If the user gave an ordered list of MRs, show the list with each item marked done or open, and name the next one.
-8. Suggest `/clear` before the next task. The next task does not need the context of this one.
+Do not do the steps of "Before each phase", except step 4 (the overlay). The script does the other checks.
+
+1. In the repo checkout, run `~/.claude/skills/mr/done.sh [id|url]` as the last command of its script. On the default branch, give the id. The script makes sure that the PR/MR is merged, updates the default branch, and removes the worktree and the local branch.
+2. If it prints `STOP`, tell the user the reason. Do not do the cleanup by hand. Exit code 3: not merged. Exit code 4: the worktree or the branch has work that is not in the PR/MR. If only ignored files are left, ask the user before you use `--delete-ignored`.
+3. If the script removed the folder of your shell, run `cd <main checkout>` before the next command.
+4. Ticket tracker and post-merge extras: do the steps of the overlay. Show each change to the user before you send it.
+5. If the user gave an ordered list of MRs, show the list with each item marked done or open, and name the next one.
+6. Suggest `/clear` before the next task. The next task does not need the context of this one.
 
 ## status
 
 1. List the open PRs/MRs of the user in this repo: `gh pr list --author @me` or `glab mr list --author=@me`.
-2. For each one, show the pipeline state, the count of unresolved threads, the approval state, and the URL.
+2. For each one, run `~/.claude/skills/mr/state.sh <id>`. Show the pipeline state, the count of unresolved threads, the approval state, and the URL.
 3. If the session has an ordered merge list, show it as a checklist.
