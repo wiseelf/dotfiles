@@ -83,8 +83,9 @@ const VARIABLES_PATH = /(?:^|\/)variables(?:\/[^/]*)?\/?$/
 // curl can read each site, so its URL must be a GitLab API URL, or start with a shell variable.
 const GITLAB_API_URL = /\/api\/v\d+\/|^\$/
 
-// An expansion such as ${ID:?} or ${ID#x} can hold ? or #, so it is replaced before the query is cut.
-const isVariablesPath = (url: string): boolean => VARIABLES_PATH.test(url.replace(/\$\{[^}]*\}/g, '$_').replace(/[?#].*$/, ''))
+// An expansion can hold ? or # (${ID:?}), or a part of the path (${P:-a/variables}). So the check reads the URL with and without it.
+const isVariablesPath = (url: string): boolean =>
+  [url.replace(/[{}]/g, ''), ...['$_', ''].map(text => url.replace(/\$\{[^}]*\}/g, () => text))].some(u => VARIABLES_PATH.test(u.replace(/[?#].*$/, '')))
 
 /** GitLab returns the value after POST and PUT. DELETE returns no body, but for a pipeline schedule it returns the variable. */
 const returnsNothing = (method: string | undefined, url: string): boolean =>

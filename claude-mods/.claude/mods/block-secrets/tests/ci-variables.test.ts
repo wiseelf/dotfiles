@@ -22,6 +22,8 @@ describe('findCiVariableCommand: sources', () => {
         'glab api groups/my%2Fgroup/variables',
         'glab api "projects/${ID:?}/variables"',
         'glab api "projects/${ID#x}/variables/KEY"',
+        'glab api "${P:-projects/1/variables}"',
+        'glab api "projects/1/variables${Q:-?per_page=100}"',
         'curl -s "${API:?}/projects/1/variables"',
         'glab api admin/ci/variables',
         'glab api projects/1/pipelines/9/variables',
