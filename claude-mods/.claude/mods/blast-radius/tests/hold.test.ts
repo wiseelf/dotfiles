@@ -5,10 +5,11 @@ const LOG_FAILED_TOAST = "Blast Radius: couldn't write the decision log";
 
 type Setup = { button: "proceed" | "cancel"; isWriteFailing: boolean; command?: string; isWorker?: boolean };
 
-/** Holds the command (`git reset --hard` by default), presses a button, and returns the hook result, the logged lines and the toasts. */
+/** Holds the command (`git reset --hard` by default), presses a button, and returns the hook result, the logged lines, the toasts and the texts of the pane. */
 async function hold($: any, on: any, { button, isWriteFailing, command = "git reset --hard", isWorker = false }: Setup) {
   const records: string[] = [];
   const toasts: string[] = [];
+  let paneTexts: string[] = [];
   let isPressed = false;
   mock.clock(on);
   on("session.cwd", () => ({ value: "/repo" }));
@@ -29,6 +30,7 @@ async function hold($: any, on: any, { button, isWriteFailing, command = "git re
     if (e.argv[0] === "sleep" && !isPressed) {
       isPressed = true;
       const pane = await $.ui.mount({ plugin: "blast-radius", surface: "terminal", component: "Pane", requestId: "blast-radius", props: {} });
+      paneTexts = (await pane.findAll({ type: "Text" })).map((t: { text: string }) => t.text);
       await pane.press({ key: button });
       await pane.unmount();
     }
@@ -36,7 +38,7 @@ async function hold($: any, on: any, { button, isWriteFailing, command = "git re
   });
   on("tool.call", () => ({ result: "ran" }));
   const result = await $.tool.call({ tool: "Bash", command });
-  return { result, records: records.map((r) => JSON.parse(r)), toasts };
+  return { result, records: records.map((r) => JSON.parse(r)), toasts, paneTexts };
 }
 
 describe("worker", () => {
@@ -69,5 +71,33 @@ describe("decision log", () => {
     const { records } = await hold($, on, { button: "cancel", isWriteFailing: false, command: 'rm -rf "$UNKNOWN_DIR"' });
 
     expect(records.map((r) => r.targets)).toEqual([["$UNKNOWN_DIR (unresolved)"]]);
+  });
+});
+
+describe("pane", () => {
+  const paneOf = async ($: any, on: any, command: string) => (await hold($, on, { button: "cancel", isWriteFailing: false, command })).paneTexts;
+
+  test("shows the targets first, and no folder when each rm target is absolute or in ~", async ($, on) => {
+    const texts = await paneOf($, on, "rm -rf /data/a ~/b");
+
+    expect(texts.slice(0, 6)).toEqual(["⚠ Blast Radius · rm -rf", "Targets (2)", "  /data/a", "  ~/b", "Command", "rm -rf"]);
+  });
+
+  test("shows the folder when one rm target is relative", async ($, on) => {
+    const texts = await paneOf($, on, "rm -rf /data/a build");
+
+    expect(texts.slice(4, 6)).toEqual(["Command", "rm -rf in /repo"]);
+  });
+
+  test("shows the folder for a branch, because it tells which repo", async ($, on) => {
+    const texts = await paneOf($, on, "git branch -D main");
+
+    expect(texts.slice(1, 5)).toEqual(["Targets (1)", "  main", "Command", "git branch --delete in /repo"]);
+  });
+
+  test("shows the segment of a command with no targets", async ($, on) => {
+    const texts = await paneOf($, on, "git reset --hard");
+
+    expect(texts.slice(1, 3)).toEqual(["Command", "git reset --hard"]);
   });
 });

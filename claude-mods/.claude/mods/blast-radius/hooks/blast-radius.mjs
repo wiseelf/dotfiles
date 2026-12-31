@@ -522,7 +522,8 @@ async function resolveDir($, sessionCwd, dir) {
 // ---- Allowed rm -------------------------------------------------------------
 //
 // An rm runs without a hold if each path it removes is inside /tmp, or is a
-// linked worktree inside the main worktree of the repo. The parent folder is
+// linked worktree with no work to lose inside the main worktree of the repo (see
+// is_worktree_disposable), or is a known cache in such a worktree. The parent folder is
 // resolved, not the path itself, so a symlink is judged where it is, as rm
 // removes the link and not its target. A path that ends in "/" is resolved in
 // full, as rm then follows the link. A part of the path that does not exist is
@@ -530,6 +531,10 @@ async function resolveDir($, sessionCwd, dir) {
 // The script prints the real path of each target, then "allowed" or "held".
 export const SAFE_RM_SCRIPT = `
 shopt -s nullglob dotglob
+# These can make git examine a different repo or index than the one of the path.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
+# The names of known caches, as a whole part of a path.
+cache_re='(^|/)(__pycache__|[.]pytest_cache|[.]ruff_cache|[.]mypy_cache|node_modules|[.]terraform|[.]terraform[.]lock[.]hcl)(/|$)'
 canon() { (cd -P -- "$1" 2>/dev/null && pwd -P); }
 # The real path of folder $1: the deepest folder that exists, resolved, then the rest as text.
 real_dir() {
@@ -559,24 +564,101 @@ is_inner_worktree() {
   done < <(git -C "$(dirname -- "$1")" worktree list --porcelain 2>/dev/null)
   return 1
 }
+# True if an rm of the worktree root $1 loses no work: git status shows only ignored files in
+# known caches, and the commit is on a branch or a remote. Each failure of git returns 1.
+is_worktree_disposable() {
+  local line status refs
+  # 2>&1: a warning, for example for a folder that git cannot read, is a line that holds the rm.
+  status=$(git --no-optional-locks -c core.fsmonitor=false -C "$1" status --porcelain --ignored --untracked-files=all --ignore-submodules=none 2>&1) || return 1
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    [[ "$line" == "!! "* ]] || return 1
+    line="\${line:3}"
+    line="\${line#\\\"}" # git puts quotes around a name with a space
+    line="\${line%\\\"}"
+    # A / at the end is a different repo in the worktree. It can have its own commits.
+    [[ "$line" != */ && "$line" =~ $cache_re ]] || return 1
+  done <<< "$status"
+  git -C "$1" symbolic-ref -q HEAD >/dev/null 2>&1 && return 0
+  refs=$(git -C "$1" for-each-ref --contains HEAD refs/heads refs/remotes 2>/dev/null) || return 1
+  [[ -n "$refs" ]]
+}
+# True if an rm of $1 (the real path) loses only a cache in a linked worktree: git has no
+# tracked file and no file that is not ignored in it, and no .git is below it. $2 is the path
+# as written. Each failure of git or find returns 1, so the rm is held.
+is_cache_in_worktree() {
+  local parent top files repos
+  [[ "$(basename -- "$1")" =~ $cache_re ]] || return 1
+  # The parent as written must exist. Text such as {a,b}/.. or new/.. can be a different folder when rm runs.
+  [[ -d "$(dirname -- "$2")" ]] || return 1
+  # With a / at the end, rm follows a link. So the path must be a real folder now.
+  case "$2" in
+    *//|*/.|*/..) return 1;;
+    */) [[ -d "$1" && ! -L "\${2%/}" ]] || return 1;;
+  esac
+  parent=$(dirname -- "$1")
+  top=$(git -C "$parent" rev-parse --show-toplevel 2>/dev/null) && top=$(canon "$top") || return 1
+  is_inner_worktree "$top" || return 1
+  files=$(git --literal-pathspecs -c core.fsmonitor=false -C "$top" ls-files --cached --others --exclude-standard -- "$1" 2>/dev/null) || return 1
+  [[ -z "$files" ]] || return 1
+  # A path that does not exist yet has nothing to lose: "pytest; rm -rf .pytest_cache".
+  [[ -e "$1" || -L "$1" ]] || return 0
+  repos=$(find "$1" -name .git -print 2>/dev/null) || return 1
+  [[ -z "$repos" ]]
+}
 # The temp folder of the user (on macOS, /var/folders/…/T). Not / and not a parent of $HOME.
 tmp_dir=$(canon "\${TMPDIR:-/nonexistent}") || tmp_dir=""
 home_dir=$(canon "$HOME") || home_dir=""
 case "$home_dir/" in "\${tmp_dir%/}/"*) tmp_dir="";; esac
+# True if $1 is a folder in which each name is temporary: /tmp, $TMPDIR, or a folder below them.
+is_temp_folder() {
+  case "$1" in /tmp|/tmp/*|/private/tmp|/private/tmp/*) return 0;; esac
+  [[ -n "$tmp_dir" ]] && [[ "$1" == "$tmp_dir" || "$1" == "$tmp_dir"/* ]]
+}
+# For a target with a { or a glob with no match: its paths are not known. True if each path that
+# the shell can make from it is directly in one real temp folder, and is not that folder.
+is_pattern_in_temp() {
+  local head="\${1%%[{*?[]*}" folder rest lead
+  [[ "$head" == */* ]] || return 1
+  rest="\${1:\${#head}}"
+  rest="\${head##*/}$rest"
+  [[ -n "\${head%/*}" && "$rest" != */* ]] || return 1
+  folder=$(canon "\${head%/*}") && is_temp_folder "$folder" || return 1
+  # A range such as {1..3} has no name with a dot in it.
+  rest=$(printf '%s' "$rest" | sed -E 's/[{][A-Za-z0-9]+[.][.][A-Za-z0-9]+[}]/s/g') || return 1
+  [[ "$rest" != *..* ]] || return 1
+  # The names must not be empty, . or .. : these are the folder itself or its parent.
+  lead="\${rest%%[{*?[]*}"
+  [[ "$lead" != *[!.]* ]] || return 0
+  [[ -z "$lead" ]] || return 1
+  case "$rest" in *"{,"*|*",,"*|*",}"*|*"{."*|*",."*) return 1;; esac
+}
+# $1 is the real path, $2 the path as written.
 allowed() {
   case "$1" in /tmp/?*|/private/tmp/?*) return 0;; esac
   [[ -n "$tmp_dir" && "$1" == "$tmp_dir"/?* ]] && return 0
-  is_inner_worktree "$1"
+  if is_inner_worktree "$1"; then
+    is_worktree_disposable "$1"
+    return
+  fi
+  is_cache_in_worktree "$1" "$2"
 }
 (( $# > 0 )) || { echo held; exit 1; }
 verdict=allowed
 for t in "$@"; do
   case "$t" in "~"|"~/"*) t="$HOME\${t#\\~}";; esac
-  if [[ "$t" == *[*?[]* ]]; then
-    matches=()
+  matches=()
+  if [[ "$t" == *"{"* ]]; then
+    : # compgen does not expand {a,b}, so its matches are not the paths that rm gets
+  elif [[ "$t" == *[*?[]* ]]; then
     while IFS= read -r m; do matches+=("$m"); done < <(compgen -G "$t")
   else
     matches=("$t")
+  fi
+  if (( \${#matches[@]} == 0 )); then
+    printf 'path\\t%s\\n' "$t"
+    is_pattern_in_temp "$t" || verdict=held
+    continue
   fi
   for m in "\${matches[@]}"; do
     p=""
@@ -585,7 +667,7 @@ for t in "$@"; do
       *) d=$(real_dir "$(dirname -- "$m")") && p="\${d%/}/$(basename -- "$m")";;
     esac
     printf 'path\\t%s\\n' "\${p:-$m}"
-    [[ -n "$p" ]] && allowed "$p" || verdict=held
+    [[ -n "$p" ]] && allowed "$p" "$m" || verdict=held
   done
 done
 echo "$verdict"
@@ -1404,14 +1486,15 @@ function capList(items, extra = 0) {
 }
 
 /**
- * What the command does, in one line: the tool, its flags and its folder, with
- * the targets listed under it. A kind with no targets shows its segment.
+ * What the command does, in one line: the tool, its flags and its folder. The
+ * targets are listed above it. A kind with no targets shows its segment. An rm
+ * shows no folder if each target is absolute, because the folder changes nothing.
  */
 function commandLine(state) {
   if (riskTargets(state.risk) === null) {
     return clip(state.risk.segment ?? state.command, SEGMENT_CHARS_MAX);
   }
-  return state.cwd ? `${state.risk.label} in ${state.cwd}` : state.risk.label;
+  return state.cwd && !targetsIgnoreDir(state.risk) ? `${state.risk.label} in ${state.cwd}` : state.risk.label;
 }
 
 /** A line that says the risky segment is part of a longer command, or null. */
@@ -1458,10 +1541,10 @@ function draw(t, state) {
     paddingX: 1,
     children: [
       Text({ key: "title", bold: true, color: "yellow", children: `⚠ Blast Radius · ${state.risk.label}` }),
-      Text({ key: "cmd", dimColor: true, children: commandContext(state) ?? "Command" }),
-      Text({ key: "cmd-text", bold: true, children: commandLine(state), wrap: "wrap" }),
       targets === null ? null : Text({ key: "targets", dimColor: true, children: `Targets (${targets.length})` }),
       targets === null ? null : Box({ key: "target-list", flexDirection: "column", children: listTexts(Text, "t", capList(targets)) }),
+      Text({ key: "cmd", dimColor: true, children: commandContext(state) ?? "Command" }),
+      Text({ key: "cmd-text", bold: true, children: commandLine(state), wrap: "wrap" }),
       Text({ key: "sum", children: [Text({ dimColor: true, children: "Would    " }), Text({ color: "red", bold: true, children: report.summary })], wrap: "wrap" }),
       Box({ key: "list", flexDirection: "column", marginTop: 1, children: list }),
       report.note ? Text({ key: "note", dimColor: true, italic: true, children: report.note, wrap: "wrap" }) : null,
