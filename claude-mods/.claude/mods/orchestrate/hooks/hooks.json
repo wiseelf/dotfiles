@@ -1,0 +1,6 @@
+{
+  "description": "Orchestrate: a timer that starts a fresh context in the registered sessions of an orchestrator run.",
+  "modules": [
+    "./register.ts"
+  ]
+}

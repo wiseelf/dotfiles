@@ -1,6 +1,6 @@
 # Protocol for a worker
 
-You are a worker of an orchestrator run. The user talks only to the orchestrator. Your prompt gives your name, the orchestrator session, the status file, and the report file.
+You are a worker of an orchestrator run. The user talks only to the orchestrator. Your prompt gives your name, the orchestrator session, the status file, the report file, and the progress file.
 
 ## Messages
 
@@ -35,6 +35,19 @@ If the handoff names a repo, work in `<repo>/.worktrees/<slug>`:
 1. Run `git -C <repo> fetch origin`.
 2. Run `git -C <repo> check-ignore -q .worktrees/x`. If it fails, add `.worktrees/` to the `info/exclude` file in `git -C <repo> rev-parse --git-common-dir`.
 3. Run `git -C <repo> worktree add .worktrees/<slug> -b <type>/<slug> origin/<default-branch>`.
+
+## Context handoff
+
+At 400k tokens, the `orchestrate` mod sends you an instruction. Do these steps:
+
+1. Finish only the current step.
+2. Write the progress file: the finished steps, the next step, the decisions, the branch and worktree, and the open questions. The next context knows only this file, the handoff, and this protocol.
+3. Run the `ready` command of the instruction, and end the turn. Keep the status `RUNNING`.
+
+The mod then clears the context and sends you a restart prompt. After the restart:
+
+1. Read this protocol, the handoff, and the progress file.
+2. Examine the worktree with `git status` and `git log`. Then do the next step.
 
 ## End
 
