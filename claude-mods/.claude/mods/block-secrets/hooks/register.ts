@@ -1,4 +1,6 @@
 import type { Register } from 'claude-code'
+import { CI_VARIABLE_REASONS, findCiVariableCommand } from './ci-variables'
+import { isTextCommand as startsTextCommand } from './shell'
 
 // Only prefix-anchored shapes. A bare 32-character match (for example a Fastly token) also matches commit SHAs and IDs.
 export const SECRET_PATTERNS: readonly { name: string; pattern: RegExp }[] = [
@@ -27,13 +29,6 @@ const SAFE_DECRYPT_SINKS: readonly RegExp[] = [
   /^yq(?:\s+-o\s*=?\s*\w+)?\s+'[^',#]*\|\s*keys\s*'$/,
   /^(?:shasum|sha256sum|sha1sum|md5|md5sum)(?:\s+-a\s+\d+)?$/,
 ]
-// Command forms that only show, search, or store quoted text: the first words of a stage. The check does not read their quoted words again. Any other command can run a quoted script (bash -c, ssh, watch, git -c alias), so the check reads each quoted word again.
-const TEXT_COMMANDS: readonly (readonly string[])[] = [
-  ['echo'], ['printf'], ['grep'], ['rg'],
-  ['git', 'commit'], ['git', 'tag'], ['gh', 'pr'], ['gh', 'issue'], ['glab', 'mr'], ['glab', 'issue'],
-]
-// rg --pre runs a command on each file.
-const RG_PRE = /^--pre\b/
 const MAX_SCRIPT_DEPTH = 3
 
 export const SECRET_CMD_REASONS = {
@@ -147,12 +142,7 @@ const textScriptWords = (stage: string): string[] => scriptWords(stage).filter(w
 // A redirect of stdout to a file: `>`, `>>`, `1>`, `&>`. Not `2>` and not `>&2`.
 const writesFile = (stage: string): boolean => /(?:^|[^0-9>&])(?:[1&])?>>?(?!&)/.test(stage.replace(/'[^']*'|"[^"]*"/g, "''"))
 
-function isTextCommand(stage: string): boolean {
-  const [first = '', ...rest] = words(stage)
-  const stageWords = [first.replace(/^.*\//, ''), ...rest]
-  if (stageWords[0] === 'rg' && rest.some(w => RG_PRE.test(w))) return false
-  return TEXT_COMMANDS.some(form => form.every((w, i) => stageWords[i] === w))
-}
+const isTextCommand = (stage: string): boolean => startsTextCommand(words(stage))
 
 function isSopsDecrypt(stage: string): boolean {
   if (!hasWord(stage, SOPS)) return false
@@ -214,9 +204,12 @@ export const register: Register = on => {
   )
 
   on('tool.call', { tool: 'Bash' }, ($, e, next) => {
-    const finding = findSecretCommand(String(e.command ?? ''))
-    if (finding === null) return next(e)
-    return { deny: `${$.plugin.name}: ${SECRET_CMD_REASONS[finding]}` }
+    const command = String(e.command ?? '')
+    const finding = findSecretCommand(command)
+    if (finding !== null) return { deny: `${$.plugin.name}: ${SECRET_CMD_REASONS[finding]}` }
+    const ciFinding = findCiVariableCommand(command)
+    if (ciFinding !== null) return { deny: `${$.plugin.name}: ${CI_VARIABLE_REASONS[ciFinding]}` }
+    return next(e)
   }).catch(($, e, next) =>
     next.called ? next(e) : { deny: `${$.plugin.name}: the guard failed, so the command did not run.` },
   )
