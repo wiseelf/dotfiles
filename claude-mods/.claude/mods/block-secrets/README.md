@@ -53,6 +53,7 @@ Limits:
 
 - These safe forms are denied: `X=$(glab variable get K)`, `{ …; } | jq`, `ssh host '…' | jq`, a `python3` filter, `with_entries(…)`, `map(.value = "***")`, `jq -s 'add | …'`, and two `jq` stages when the first one is not safe.
 - These calls are not seen: a path that is fully in a shell variable, GraphQL (`ciVariables`), `GET …/pipeline_schedules/<id>` (it returns the variables), and other HTTP clients.
+- The check stops accidents, not an attacker. It does not see a script that goes to a shell on stdin (`echo '…' | bash`, `bash <<< '…'`), or a call inside or after shell arithmetic (`$((…))`, `((…<<…))`).
 - A `curl` URL counts only when it has `/api/v<n>/` or starts with a shell variable.
 
 ## Add a shape

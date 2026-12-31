@@ -20,6 +20,9 @@ describe('findCiVariableCommand: sources', () => {
         'glab api /projects/1/variables/KEY',
         'glab api "projects/1/variables/KEY?filter[environment_scope]=prod"',
         'glab api groups/my%2Fgroup/variables',
+        'glab api "projects/${ID:?}/variables"',
+        'glab api "projects/${ID#x}/variables/KEY"',
+        'curl -s "${API:?}/projects/1/variables"',
         'glab api admin/ci/variables',
         'glab api projects/1/pipelines/9/variables',
         'glab api projects/1/pipeline_schedules/3/variables/KEY',
@@ -120,6 +123,7 @@ describe('findCiVariableCommand: sources', () => {
       [
         'GLAB_DEBUG_HTTP=1 ' + LIST + " | jq '.[].key'",
         'export GLAB_DEBUG_HTTP=true; glab variable set KEY "$V"',
+        `GLAB_DEBUG_HTTP=1 bash -c "glab api projects/1/variables | jq '.[].key'"`,
       ],
       'ci-debug-http',
     )

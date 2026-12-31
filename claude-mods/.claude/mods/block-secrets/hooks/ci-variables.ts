@@ -83,7 +83,8 @@ const VARIABLES_PATH = /(?:^|\/)variables(?:\/[^/]*)?\/?$/
 // curl can read each site, so its URL must be a GitLab API URL, or start with a shell variable.
 const GITLAB_API_URL = /\/api\/v\d+\/|^\$/
 
-const isVariablesPath = (url: string): boolean => VARIABLES_PATH.test(url.replace(/[?#].*$/, ''))
+// An expansion such as ${ID:?} or ${ID#x} can hold ? or #, so it is replaced before the query is cut.
+const isVariablesPath = (url: string): boolean => VARIABLES_PATH.test(url.replace(/\$\{[^}]*\}/g, '$_').replace(/[?#].*$/, ''))
 
 /** GitLab returns the value after POST and PUT. DELETE returns no body, but for a pipeline schedule it returns the variable. */
 const returnsNothing = (method: string | undefined, url: string): boolean =>
@@ -226,7 +227,7 @@ function pipelineFinding(stages: Pipeline, isDebug: boolean, depth: number): CiV
     if (finding !== null) return finding
     if (hasForm(words, DATA_COMMANDS)) continue
     for (const script of stage.words.filter(w => SCRIPT_CHARS.test(w))) {
-      const nested = findCiVariableCommand(script, depth + 1)
+      const nested = findCiVariableCommand(script, depth + 1, isDebug)
       if (nested !== null) return nested
     }
   }
@@ -242,12 +243,12 @@ function isVariablesCall(words: readonly string[]): boolean {
 }
 
 /** The first rule that a Bash command breaks with GitLab CI variables, or null. */
-export function findCiVariableCommand(command: string, depth = 0): CiVariableFinding | null {
+export function findCiVariableCommand(command: string, depth = 0, isOuterDebug = false): CiVariableFinding | null {
   const plain = command.replace(/['"\\]/g, '')
   if (!CALL_WORD.test(plain) || !VARIABLE_WORD.test(plain)) return null
   // Too deep to read: deny, because the script can hold a call.
   if (depth > MAX_SCRIPT_DEPTH) return 'ci-values-to-stdout'
-  const isDebug = DEBUG_HTTP.test(command)
+  const isDebug = isOuterDebug || DEBUG_HTTP.test(command)
   for (const stages of parseShell(command)) {
     const finding = pipelineFinding(stages, isDebug, depth)
     if (finding !== null) return finding
