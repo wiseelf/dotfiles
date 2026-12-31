@@ -569,8 +569,9 @@ is_inner_worktree() {
 is_worktree_disposable() {
   local line status refs files
   # git status does not show a change in a file with the flag assume-unchanged (a lowercase tag) or skip-worktree (S).
-  files=$(git -C "$1" ls-files -v 2>/dev/null) || return 1
-  ! LC_ALL=C grep -q '^[a-zS]' <<< "$files" || return 1
+  files=$(git --no-optional-locks -c core.fsmonitor=false -C "$1" ls-files -v 2>/dev/null) || return 1
+  # The letters are written out, because a range such as a-z can include capital letters in some locales.
+  case $'\\n'"$files" in *$'\\n'[abcdefghijklmnopqrstuvwxyzS]" "*) return 1;; esac
   # 2>&1: a warning, for example for a folder that git cannot read, is a line that holds the rm.
   status=$(git --no-optional-locks -c core.fsmonitor=false -C "$1" status --porcelain --ignored --untracked-files=all --ignore-submodules=none 2>&1) || return 1
   while IFS= read -r line; do
