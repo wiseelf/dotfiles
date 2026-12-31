@@ -1,0 +1,5 @@
+{
+  "name": "orchestrate",
+  "version": "0.1.0",
+  "description": "Starts a fresh context when an orchestrator or a worker session passes 400k tokens: it asks for a handoff, runs /clear, and continues the run."
+}

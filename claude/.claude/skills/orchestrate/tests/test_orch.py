@@ -138,3 +138,81 @@ def test_watch_reports_a_closed_tab(run: orch.Run, tmp_path: Path, capsys: pytes
 def test_worker_file_is_plain_json(run: orch.Run, tmp_path: Path) -> None:
     start(run, tmp_path)
     assert json.loads(run.path("worker", "one", ".json").read_text())["window"] == "window:1"
+
+
+def session(monkeypatch: pytest.MonkeyPatch, session_id: str, worker: str | None = None) -> None:
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session_id)
+    for name, value in (("ORCH_RUN", "demo"), ("ORCH_WORKER", worker)):
+        if worker:
+            monkeypatch.setenv(name, value or "")
+        else:
+            monkeypatch.delenv(name, raising=False)
+
+
+def test_start_registers_the_worker_for_the_mod(run: orch.Run, tmp_path: Path) -> None:
+    assert start(run, tmp_path) == 0
+    call = (tmp_path / "rex.log").read_text()
+    assert f"ORCH_RUN=demo ORCH_WORKER=one ORCH_ROOT={tmp_path / 'state'}" in call
+    saved = json.loads((run.folder / "session-one.json").read_text())
+    assert (saved["run"], saved["role"], saved["name"]) == ("demo", "worker", "one")
+    assert saved["ready"] == str(run.folder / "ready-one")
+    assert saved["status"] == str(run.folder / "status-one")
+    assert saved["handoff"] == str(run.folder / "progress-one.md")
+    for name in ("worker-protocol.md", "handoff-one.md", "progress-one.md", "report-one.md", "demo-orchestrator"):
+        assert name in saved["restart"]
+    assert [w.name for w in run.workers()] == ["one"]
+
+
+def test_start_refuses_the_name_of_the_orchestrator(run: orch.Run, tmp_path: Path) -> None:
+    (run.folder / "handoff-orchestrator.md").write_text("task")
+    assert orch.main(["start", run.name, "orchestrator", "--cwd", str(tmp_path)]) == 1
+
+
+def test_register_saves_the_orchestrator_and_replaces_its_old_session(run: orch.Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    folder = run.folder.parent / ".sessions"
+    session(monkeypatch, "aaa-1")
+    assert orch.main(["register", run.name]) == 0
+    assert orch.main(["register", "other"]) == 0
+    assert orch.main(["register", run.name]) == 0
+    session(monkeypatch, "bbb-2")
+    assert orch.main(["register", run.name]) == 0
+    assert [p.name for p in folder.iterdir()] == ["bbb-2.json"]
+    saved = json.loads((folder / "bbb-2.json").read_text())
+    assert saved["restart"] == "/orchestrate continue demo"
+    assert saved["handoff"] == str(run.folder / "RESUME.md")
+    assert saved["status"] is None
+
+
+def test_register_needs_a_safe_session_id(run: orch.Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    session(monkeypatch, "../x")
+    assert orch.main(["register", run.name]) == 1
+
+
+def test_ready_needs_a_registration_and_a_new_handoff(run: orch.Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    marker, resume = run.folder / "ready-orchestrator", run.folder / "RESUME.md"
+    session(monkeypatch, "aaa-1")
+    assert orch.main(["ready", run.name]) == 1
+    orch.main(["register", run.name])
+    assert orch.main(["ready", run.name]) == 1
+    resume.write_text("state")
+    os.utime(resume, (100, 100))
+    assert orch.main(["ready", run.name]) == 1
+    assert not marker.exists()
+    os.utime(resume)
+    assert orch.main(["ready", run.name]) == 0
+    assert marker.exists()
+
+
+def test_ready_of_a_worker_uses_its_progress_file(run: orch.Run, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    start(run, tmp_path)
+    session(monkeypatch, "ccc-3", worker="one")
+    (run.folder / "progress-one.md").write_text("state")
+    assert orch.main(["ready", "other"]) == 1
+    assert orch.main(["ready", run.name]) == 0
+    assert (run.folder / "ready-one").exists()
+
+
+def test_a_new_watch_replaces_the_old_one(run: orch.Run, tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    start(run, tmp_path)
+    monkeypatch.setattr(orch.time, "sleep", lambda _: (run.folder / "watch").write_text("a newer watch"))
+    assert events(run, capsys, "--limit", "5") == ["WATCH REPLACED: a newer watch runs"]

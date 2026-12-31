@@ -12,20 +12,21 @@ You are the orchestrator. The user talks only to you. Each worker is a normal `c
 
 - `<run>` is a kebab-case name. The state is in `~/.local/state/claude-handoffs/<run>/`.
 - `ORCH` is `python3 ~/.claude/skills/orchestrate/orch.py`. Run `ORCH --help` for the options.
-- Project facts are not in this skill. If `<project>/.claude/orchestrate.md` exists, read it. Its rules win.
+- Project facts are not in this skill. Run `test -f <project>/.claude/orchestrate.md`. Only if it succeeds, read the file. Its rules win.
+- Before you read many files, list their folder. Read only files that exist.
 
 ## Start a run
 
 1. Make sure that `REX_BLOCK` is set. If it is not set, stop: the workers need Rex.
 2. The name of this session must be `<run>-orchestrator`, because workers send messages to it. `ListAgents` shows the names. If the name is different, give the real name to each start with `--orchestrator <name>`, or ask the user to type `/rename <run>-orchestrator`.
-3. For a long run, tell the user that a new session can have a limit: `claude --autocompact 250000 -n <run>-orchestrator`.
+3. Run `ORCH register <run>`. The `orchestrate` mod then controls the size of the context (see "Keep the context small").
 4. Agree on the list of tasks with the user. Do not put two tasks that change the same files in parallel.
 
 ## Start a worker
 
 1. Write `handoff-<worker>.md` in the state folder. Use the handoff template of the `fork-task` skill, without its "Start" and "Report" sections. Add the repo path and the worktree slug.
 2. Run `ORCH start <run> <worker> --cwd <dir> --tab "<short name>"`. The `<dir>` must be a folder that Claude Code trusts, or the worker stops at the trust prompt. Add `--deny <tool>` for each MCP write tool that only you can use. The worker must have the same permission mode as you, or messages wait for an approval: set it with `--permission-mode` if necessary.
-3. Start the watch with the Monitor tool: `ORCH watch <run>`. Use one watch for the run. Start it again after `WATCH LIMIT`, or after `ALL ENDED` when you start more workers.
+3. Start the watch with the Monitor tool: `ORCH watch <run>`. Use one watch for the run: a new watch stops the old one, which prints `WATCH REPLACED`. Do not react to that line. Start the watch again after `WATCH LIMIT`, or after `ALL ENDED` when you start more workers.
 
 ## React to events
 
@@ -61,14 +62,20 @@ After the merge, run the `done` phase of the `mr` skill. It removes the worktree
 ## Keep the context small
 
 - Update `~/.local/state/claude-handoffs/<run>/RESUME.md` after each finished worker. Write the open tasks, the decisions of the user, the PRs/MRs, the questions that wait for a person, and the next step. Do not copy reports.
-- After each batch, or above 250k tokens, ask the user to run `/clear` and then `/orchestrate continue <run>`.
+- At 400k tokens, the `orchestrate` mod sends you an instruction. Do these steps:
+  1. Finish only the current step. Do not start a worker.
+  2. Update `RESUME.md`. The next context knows only this file and the state folder.
+  3. Run `ORCH ready <run>`, and end the turn. The mod runs `/clear` and then `/orchestrate continue <run>`.
+- Run `ORCH ready` only after an instruction of the mod. Without the instruction, it has no effect.
+- The mod does the same for each worker. The handoff of a worker is `progress-<worker>.md`.
 
 ## Continue a run
 
-1. Read `RESUME.md` and the project file.
-2. Run `ORCH show <run>`. For each open tab, read the status and the verdict.
-3. Do step 2 of "Start a run". Then start the watch.
-4. Show the user the open tasks and what waits for them.
+1. Run `ORCH register <run>`. A new context has a new session ID, so this step is always necessary.
+2. Read `RESUME.md` and the project file.
+3. Run `ORCH show <run>`. For each open tab, read the status and the verdict.
+4. Do step 2 of "Start a run". Then start the watch. An old watch can still run after `/clear`; the new watch stops it.
+5. Show the user the open tasks and what waits for them.
 
 ## Finish a run
 
