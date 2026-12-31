@@ -26,6 +26,7 @@ An `rm -r`/`rm -f` runs and is not held if each path is one of these:
 A linked worktree has work that can be lost if one of these is true. If git fails, the mod holds the command:
 
 - `git status --porcelain --ignored --untracked-files=all` shows a tracked change, an untracked file, or an ignored file that is not in a known cache (for example `.env`).
+- A tracked file has the flag `assume-unchanged` or `skip-worktree` (also in a sparse checkout). `git status` does not show a change in it.
 - There is a different git repo in it, also in a cache folder.
 - HEAD is detached, and its commit is on no branch and no remote branch.
 

@@ -204,6 +204,13 @@ git -C "$main" config status.showUntrackedFiles no
 echo x > "$hidden/new.txt"
 hold "$hidden"
 git -C "$main" config --unset status.showUntrackedFiles
+for flag in assume-unchanged skip-worktree; do # git status does not show a change in these files
+  flagged=$(new_worktree "$flag" -b "$flag")
+  file=$(git -C "$flagged" ls-files | head -n 1)
+  git -C "$flagged" update-index "--$flag" "$file"
+  echo changed >> "$flagged/$file"
+  hold "$flagged"
+done
 
 detached=$(new_worktree detached --detach)
 allow "$detached"                # the commit is on a branch
