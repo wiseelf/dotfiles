@@ -17,6 +17,7 @@
 ## Tools
 - If no MCP server gives the data or action, use a local CLI: `gh`, `glab`, `sonar`, `argocd`, `kubectl`, `aws`.
 - Before you use a CLI, run `command -v <tool>`. If the tool is missing or not authenticated, tell me.
+- If you need to run something and do not have the permission, show me the exact commands or create a script. For a script, explain briefly why it is necessary and what it does.
 
 ## Testing & CI/CD
 - Pre-commit hooks; run tests before push.
