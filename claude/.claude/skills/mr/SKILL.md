@@ -2,7 +2,7 @@
 name: mr
 description: Use when the user asks to create, watch, finish, or check a GitHub pull request or GitLab merge request. Triggers - "/mr", "create mr", "commit and create mr", "check pipeline", "fix pipeline", "fix sonar", "check comments", "merged, cleanup", "merged and deployed", "where is the mr", "status?", "is it merged?".
 user-invocable: true
-argument-hint: "[create|watch|done|status] [id|url]"
+argument-hint: "[create|watch|done|status] [id|url ...] [applied]"
 allowed-tools: Bash, Read, Edit, Write
 ---
 
@@ -68,16 +68,22 @@ Report as a short checklist: pipeline state, threads left, Sonar state, the bot 
 - `jobs`, `bridges`, `notes`, and `discussions` are arrays: `jq '.[]'`. A page has 20 items by default. Add `?per_page=100`, and put the URL in quotes.
 - `jobs/<id>/trace` is plain text. Do not send it to `jq`.
 
-## done
+## done [id|url ...] [applied]
 
 Run this after the user says that the PR/MR is merged, or after `watch` finds the merge.
 
+If the arguments contain `applied`, the user did the apply (for example `terraform apply`) by hand for all the given PRs/MRs:
+
+- Do not send the word `applied` to `done.sh`.
+- Write "applied by hand" for each PR/MR in the reply, and in each ticket text that the overlay steps make.
+- Do not ask about the apply again. Do not run it.
+
 Do not do the steps of "Before each phase", except step 4 (the overlay). The script does the other checks.
 
-1. In the repo checkout, run `~/.claude/skills/mr/done.sh [id|url]` as the last command of its script. On the default branch, give the id. The script makes sure that the PR/MR is merged, updates the default branch, and removes the worktree and the local branch.
-2. If it prints `STOP`, tell the user the reason. Do not do the cleanup by hand. Exit code 3: not merged. Exit code 4: the worktree or the branch has work that is not in the PR/MR. If only ignored files are left, ask the user before you use `--delete-ignored`.
+1. In the repo checkout, run `~/.claude/skills/mr/done.sh [id|url ...]` as the last command of its script. On the default branch, give the id. Give all the PRs/MRs of this repo in one call. For a PR/MR of a different repo, run the script in that repo. For each PR/MR, the script makes sure that it is merged, updates the default branch, and removes the worktree and the local branch.
+2. If it prints `STOP`, tell the user the reason. Do not do the cleanup by hand. Exit code 3: not merged. Exit code 4: the worktree or the branch has work that is not in the PR/MR. Exit code 5: one or more of several PRs/MRs stopped, and the script continued with the others. The lines after `== results` show the exit code of each one. If only ignored files are left, ask the user before you use `--delete-ignored`. The flag applies to all the PRs/MRs in the call, so give only the ids that the user approved.
 3. If the script removed the folder of your shell, run `cd <main checkout>` before the next command.
-4. Ticket tracker and post-merge extras: do the steps of the overlay. Show each change to the user before you send it.
+4. Ticket tracker and post-merge extras: do the steps of the overlay for each PR/MR that is done. Show each change to the user before you send it.
 5. If the user gave an ordered list of MRs, show the list with each item marked done or open, and name the next one.
 6. Suggest `/clear` before the next task. The next task does not need the context of this one.
 
