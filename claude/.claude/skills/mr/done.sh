@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Clean up after a merged PR/MR: update the default branch, then remove the worktree and the local branch.
-# Usage: done.sh [--delete-ignored] [id|url]   (default: the PR/MR of the current branch)
+# Clean up after each merged PR/MR: update the default branch, then remove the worktree and the local branch.
+# Usage: done.sh [--delete-ignored] [id|url ...]   (default: the PR/MR of the current branch)
+# All PRs/MRs must be in the repo of the current directory. The flag can be in each position.
 # It changes nothing if the PR/MR is not merged, if the worktree has changes or ignored files
 # that are not build output, or if the local branch has commits that are not in the PR/MR.
-# --delete-ignored: delete the ignored files (for example .env) with the worktree.
-# Exit codes: 1 error, 2 usage, 3 not merged, 4 local work can be lost.
+# --delete-ignored: delete the ignored files (for example .env) with the worktree of each PR/MR.
+# If one of several PRs/MRs stops, the script continues with the next one and prints all results at the end.
+# Exit codes: 1 error, 2 usage (nothing changed), 3 not merged, 4 local work can be lost,
+# 5 one or more of several PRs/MRs stopped (the results show the exit code of each one).
 set -euo pipefail
 
 readonly BUILD_OUTPUT='(^|/)(node_modules|\.venv|venv|__pycache__|\.terraform|\.[a-z]+_cache|dist|build|target|\.DS_Store)(/|$)'
@@ -58,21 +61,12 @@ check_local_work() {
   fi
 }
 
-main() {
-  local delete_ignored=""
-  if [[ ${1:-} == --delete-ignored ]]; then
-    delete_ignored=1
-    shift
-  fi
-  [[ $# -le 1 && ${1:-} != -* ]] || { echo "Usage: $0 [--delete-ignored] [id|url]" >&2; exit 2; }
-
-  local main_dir default_branch target request state branch head url
-  main_dir=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
-  default_branch=$(git symbolic-ref --short refs/remotes/origin/HEAD)
-  default_branch=${default_branch#origin/}
-  target=${1:-$(git branch --show-current)}
-  [[ -n $target && $target != "$default_branch" ]] || die 2 "give the id or the URL of the PR/MR"
-
+# Clean up after the PR/MR $1. $2 is the main checkout, $3 is the default branch.
+# If $4 is not empty, delete the ignored files.
+# Do not call it in an "if", "&&", or "||" context: there, bash ignores "set -e".
+clean_up() {
+  local target=$1 main_dir=$2 default_branch=$3 delete_ignored=$4
+  local request state branch head url
   request=$(read_request "$target") || die 1 "cannot read the PR/MR $target"
   { read -r state; read -r branch; read -r head; read -r url; } <<<"$request"
   [[ $state == merged ]] || die 3 "the PR/MR is not merged (state: $state) $url"
@@ -114,6 +108,64 @@ main() {
   fi
   echo "worktrees:"
   git worktree list
+}
+
+# Clean up after each PR/MR in $4 and the arguments after it. $1 to $3 are the arguments 2 to 4 of clean_up.
+clean_up_each() {
+  local main_dir=$1 default_branch=$2 delete_ignored=$3
+  shift 3
+  local target code results="" exit_code=0
+  # The cleanup can remove the current directory.
+  cd "$main_dir"
+  for target in "$@"; do
+    echo "== $target"
+    # The subshell stops at the first error. "set +e" lets only the loop continue.
+    set +e
+    (
+      set -e
+      clean_up "$target" "$main_dir" "$default_branch" "$delete_ignored"
+    )
+    code=$?
+    set -e
+    if [[ $code -eq 0 ]]; then
+      results+="done: $target"$'\n'
+    else
+      results+="stopped (exit $code): $target"$'\n'
+      exit_code=5
+    fi
+  done
+  printf '== results\n%s' "$results"
+  return "$exit_code"
+}
+
+main() {
+  local delete_ignored="" arg
+  local -a targets=()
+  for arg in "$@"; do
+    case $arg in
+      --delete-ignored) delete_ignored=1 ;;
+      -*) echo "Usage: $0 [--delete-ignored] [id|url ...]" >&2; exit 2 ;;
+      *) targets+=("$arg") ;;
+    esac
+  done
+
+  local main_dir default_branch target
+  main_dir=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
+  default_branch=$(git symbolic-ref --short refs/remotes/origin/HEAD)
+  default_branch=${default_branch#origin/}
+  if [[ ${#targets[@]} -le 1 ]]; then
+    targets=("${targets[0]:-$(git branch --show-current)}")
+  fi
+  # Examine all targets before the first cleanup.
+  for target in "${targets[@]}"; do
+    [[ -n $target && $target != "$default_branch" ]] || die 2 "give the id or the URL of the PR/MR"
+  done
+
+  if [[ ${#targets[@]} -eq 1 ]]; then
+    clean_up "${targets[0]}" "$main_dir" "$default_branch" "$delete_ignored"
+  else
+    clean_up_each "$main_dir" "$default_branch" "$delete_ignored" "${targets[@]}"
+  fi
 }
 
 main "$@"
