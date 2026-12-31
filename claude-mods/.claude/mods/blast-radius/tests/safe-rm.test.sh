@@ -309,10 +309,22 @@ check_with_stub "worktree list fails" held
 stub "exec '$real_git' \"\$@\""
 check_with_stub "a working git" allowed
 check_with_stub "a working git, clean worktree root" allowed "$clean"
+check_with_stub "a hidden change, and no grep" held "$flagged"
 stub "case \" \$* \" in *' status '*) exit 128;; esac; exec '$real_git' \"\$@\""
 check_with_stub "status fails" held "$clean"
 stub "case \" \$* \" in *' for-each-ref '*) exit 128;; esac; exec '$real_git' \"\$@\""
 check_with_stub "for-each-ref fails" held "$detached"
+
+echo "The git config of the repo"
+marker=$root/fsmonitor-ran
+printf '#!/bin/bash\ntouch "%s"\n' "$marker" > "$root/fsmonitor"
+chmod +x "$root/fsmonitor"
+git -C "$main" config core.fsmonitor "$root/fsmonitor"
+allow "$clean"
+allow __pycache__
+count=$((count + 1))
+if [[ ! -e "$marker" ]]; then echo "(pass) core.fsmonitor does not run"; else echo "(FAIL) core.fsmonitor ran"; failed=$((failed + 1)); fi
+git -C "$main" config --unset core.fsmonitor
 
 echo "Git variables of the session"
 GIT_DIR=$main/.git GIT_WORK_TREE=$wt/keep hold keep/node_modules
